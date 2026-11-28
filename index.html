@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#060e1a" />
+  <meta name="description" content="AUREVION AI — Fast, Intelligent & Versatile AI Assistant" />
+  <title>AUREVION AI</title>
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="backdrop" class="backdrop" aria-hidden="true"></div>
+
+  <div class="app">
+    <aside id="sidebar" class="side" aria-label="Primary Navigation">
+      <div class="side-top">
+        <div class="brand">
+          <img src="/logo.png" alt="AUREVION AI Logo" />
+          <div class="brand-text">
+            <span class="brand-title">AUREVION AI</span>
+            <span class="brand-badge">PRO</span>
+          </div>
+        </div>
+        <button id="closeMenu" class="icon-btn mobile-only" aria-label="Close Menu">✕</button>
+      </div>
+
+      <button id="newChat" class="primary new-chat-btn">
+        <span class="plus-icon">＋</span>
+        <span>New Chat</span>
+      </button>
+
+      <nav class="nav-list">
+        <button class="nav active" data-view="chat">
+          <span class="nav-icon">✦</span>
+          <span>AI Chat</span>
+        </button>
+        <button class="nav" data-view="tools">
+          <span class="nav-icon">▦</span>
+          <span>AI Tools</span>
+        </button>
+        <button class="nav" data-view="quran">
+          <span class="nav-icon">◈</span>
+          <span>Islamic Knowledge</span>
+        </button>
+        <button class="nav" data-view="admin">
+          <span class="nav-icon">⚙</span>
+          <span>Owner Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebottom">
+        <div id="statusPill" class="status-pill">
+          <span class="dot"></span>
+          <span id="statusText">Checking server…</span>
+        </div>
+        <small>Fast · Intelligent · Versatile</small>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="menu" class="icon-btn mobile-only" aria-label="Open Menu">☰</button>
+          <h1 id="heading">AUREVION AI</h1>
+        </div>
+        <div class="topbar-right">
+          <label for="mode" class="sr-only">Response Mode</label>
+          <select id="mode" title="Response Mode">
+            <option value="quick">⚡ Quick Answer</option>
+            <option value="detailed">📘 Detailed</option>
+            <option value="step">🪜 Step-by-Step</option>
+          </select>
+        </div>
+      </header>
+
+      <div id="announcementBanner" class="announcement hidden"></div>
+
+      <section id="view" class="view"></section>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
