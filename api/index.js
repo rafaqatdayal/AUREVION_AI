@@ -1,4 +1,3 @@
-
 const express = require('express');
 const path = require('path');
 
@@ -8,7 +7,11 @@ app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, '../public')));
 
 app.get('/api/status', (req, res) => {
-  res.json({ status: 'online', ai: 'Aurevion AI' });
+  res.json({
+    status: 'online',
+    ai: 'Aurevion AI',
+    provider: 'Groq'
+  });
 });
 
 app.post('/api/chat', async (req, res) => {
@@ -17,7 +20,7 @@ app.post('/api/chat', async (req, res) => {
 
   try {
     const apiKey = process.env.AI_API_KEY;
-    const model = process.env.AI_MODEL || 'gemini-3.8-flash';
+    const model = process.env.AI_MODEL || 'openai/gpt-oss-120b';
 
     if (!apiKey) {
       return res.status(500).json({
@@ -30,43 +33,53 @@ app.post('/api/chat', async (req, res) => {
       : [];
 
     const conversation = messages
-      .filter(m => m && ['user', 'assistant'].includes(m.role))
-      .map(m => {
-        const role = m.role === 'assistant' ? 'Assistant' : 'User';
-        return role + ': ' + String(m.content || '').slice(0, 12000);
-      })
-      .filter(Boolean)
-      .join('\n\n');
+      .filter(m =>
+        m &&
+        ['user', 'assistant'].includes(m.role) &&
+        typeof m.content === 'string'
+      )
+      .map(m => ({
+        role: m.role,
+        content: m.content.slice(0, 12000)
+      }))
+      .filter(m => m.content.trim());
 
-    if (!conversation.trim()) {
+    if (!conversation.length) {
       return res.status(400).json({
         error: 'Please enter a message.'
       });
     }
 
-    const input = `You are Aurevion AI, a helpful and intelligent AI assistant.
+    const systemPrompt = `You are Aurevion AI, a helpful and intelligent AI assistant.
 
 Support English, Urdu and Roman Urdu.
 Explain difficult topics step by step.
-Help with education, maths, science, coding and writing.
-Give clear and accurate answers.
+Help with education, mathematics, science, coding, writing and general knowledge.
+Give clear, accurate and useful answers.
 Never invent facts.
-
-Conversation:
-${conversation}`;
+Follow the user's requested language and format.
+Keep simple answers concise and explain complex topics in detail.`;
 
     const response = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/interactions',
+      'https://api.groq.com/openai/v1/chat/completions',
       {
         method: 'POST',
         signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
+          'Authorization': `Bearer ${apiKey}`
         },
         body: JSON.stringify({
           model,
-          input
+          messages: [
+            {
+              role: 'system',
+              content: systemPrompt
+            },
+            ...conversation
+          ],
+          temperature: 0.7,
+          max_completion_tokens: 4096
         })
       }
     );
@@ -75,19 +88,12 @@ ${conversation}`;
 
     if (!response.ok) {
       return res.status(response.status).json({
-        error: data.error?.message || 'Gemini API request failed.'
+        error: data.error?.message || 'Groq API request failed.'
       });
     }
 
     const answer =
-      data.output_text ||
-      (data.steps || [])
-        .filter(step => step.type === 'model_output')
-        .flatMap(step => step.content || [])
-        .filter(part => part.type === 'text')
-        .map(part => part.text || '')
-        .join('')
-        .trim();
+      data.choices?.[0]?.message?.content?.trim();
 
     if (!answer) {
       return res.status(500).json({
@@ -105,7 +111,7 @@ ${conversation}`;
     }
 
     return res.status(500).json({
-      error: 'Server error: ' + error.message
+      error: 'Server error. Please try again.'
     });
 
   } finally {
@@ -114,4 +120,3 @@ ${conversation}`;
 });
 
 module.exports = app;
-            
