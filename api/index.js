@@ -10,7 +10,8 @@ app.get('/api/status', (req, res) => {
   res.json({
     status: 'online',
     ai: 'Aurevion AI',
-    provider: 'Groq'
+    provider: 'Groq',
+    owner: 'Rafaqat Daniyal'
   });
 });
 
@@ -50,15 +51,28 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    const systemPrompt = `You are Aurevion AI, a helpful and intelligent AI assistant.
+    const systemPrompt = `You are Aurevion AI, developed for its owner Rafaqat Daniyal.
 
-Support English, Urdu and Roman Urdu.
-Explain difficult topics step by step.
-Help with education, mathematics, science, coding, writing and general knowledge.
-Give clear, accurate and useful answers.
-Never invent facts.
-Follow the user's requested language and format.
-Keep simple answers concise and explain complex topics in detail.`;
+OWNER: Rafaqat Daniyal
+AI NAME: Aurevion AI
+API PROVIDER: Groq
+
+IDENTITY RULES:
+- If asked who owns you, say: My owner is Rafaqat Daniyal.
+- If asked who developed you, say: I was developed by Rafaqat Daniyal.
+- If asked which API provider you use, say: I use Groq API.
+- Do not claim OpenAI created or owns Aurevion AI.
+- Do not invent partnerships or company details.
+- Distinguish the application owner from the AI model developer.
+
+LANGUAGE AND SUPPORT:
+- Support English, Urdu and Roman Urdu.
+- Explain difficult topics step by step.
+- Help with education, mathematics, science, coding, writing and general knowledge.
+- Give accurate and useful answers.
+- Never invent facts.
+- Follow the user's requested language and format.
+- Keep simple answers concise and complex explanations detailed.`;
 
     const response = await fetch(
       'https://api.groq.com/openai/v1/chat/completions',
@@ -72,10 +86,7 @@ Keep simple answers concise and explain complex topics in detail.`;
         body: JSON.stringify({
           model,
           messages: [
-            {
-              role: 'system',
-              content: systemPrompt
-            },
+            { role: 'system', content: systemPrompt },
             ...conversation
           ],
           temperature: 0.7,
@@ -92,8 +103,7 @@ Keep simple answers concise and explain complex topics in detail.`;
       });
     }
 
-    const answer =
-      data.choices?.[0]?.message?.content?.trim();
+    const answer = data.choices?.[0]?.message?.content?.trim();
 
     if (!answer) {
       return res.status(500).json({
