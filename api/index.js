@@ -8,16 +8,21 @@ app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, '../public')));
 
 app.get('/api/status', (req, res) => {
-  res.json({ status: 'online', ai: 'Gemini' });
+  res.json({ status: 'online', ai: 'Aurevion AI' });
 });
 
 app.post('/api/chat', async (req, res) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
+
   try {
     const apiKey = process.env.AI_API_KEY;
-    const model = process.env.AI_MODEL || 'gemini-2.5-flash';
+    const model = process.env.AI_MODEL || 'gemini-3.8-flash';
 
     if (!apiKey) {
-      return res.status(500).json({ error: 'Gemini API key is missing.' });
+      return res.status(500).json({
+        error: 'AI_API_KEY is missing in Vercel.'
+      });
     }
 
     const messages = Array.isArray(req.body.messages)
@@ -28,29 +33,49 @@ app.post('/api/chat', async (req, res) => {
       .filter(m => m && ['user', 'assistant'].includes(m.role))
       .map(m => ({
         role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: String(m.content || '').slice(0, 12000) }]
+        parts: [{
+          text: String(m.content || '').slice(0, 12000)
+        }]
       }))
       .filter(m => m.parts[0].text.trim());
 
     if (!contents.length) {
-      return res.status(400).json({ error: 'Please enter a message.' });
+      return res.status(400).json({
+        error: 'Please enter a message.'
+      });
     }
 
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json'
+        },
         body: JSON.stringify({
           systemInstruction: {
             parts: [{
-              text: 'You are Aurevion AI, a helpful assistant. Answer clearly and accurately. Support English, Urdu and Roman Urdu. Explain learning, maths, science, coding and general topics step by step when requested.'
+              text: `You are Aurevion AI, an advanced, friendly and intelligent AI assistant.
+
+Answer like a high-quality AI assistant:
+- Understand the user's actual question.
+- Give accurate, clear and useful answers.
+- Support English, Urdu and Roman Urdu.
+- Explain difficult topics step by step when requested.
+- Help with mathematics, science, coding, education, writing and general knowledge.
+- Use headings and lists when helpful.
+- For coding requests, provide complete working code when appropriate.
+- Never invent facts. If unsure, say so.
+- Keep simple questions concise and complex questions detailed.
+- Follow the user's requested language and format.`
             }]
           },
           contents,
           generationConfig: {
             temperature: 0.7,
-            maxOutputTokens: 2048
+            maxOutputTokens: 4096,
+            topP: 0.95
           }
         })
       }
@@ -66,16 +91,30 @@ app.post('/api/chat', async (req, res) => {
 
     const answer = data.candidates?.[0]?.content?.parts
       ?.map(part => part.text || '')
-      .join('');
+      .join('')
+      .trim();
 
     if (!answer) {
-      return res.status(500).json({ error: 'Gemini returned no answer.' });
+      return res.status(500).json({
+        error: 'AI returned an empty response. Please try again.'
+      });
     }
 
-    res.json({ answer });
+    return res.json({ answer });
 
   } catch (error) {
-    res.status(500).json({ error: 'Server error: ' + error.message });
+    if (error.name === 'AbortError') {
+      return res.status(504).json({
+        error: 'AI response timed out. Please try again.'
+      });
+    }
+
+    return res.status(500).json({
+      error: 'Server error: ' + error.message
+    });
+
+  } finally {
+    clearTimeout(timeout);
   }
 });
 
@@ -84,4 +123,4 @@ app.get('*', (req, res) => {
 });
 
 module.exports = app;
-      
+            
