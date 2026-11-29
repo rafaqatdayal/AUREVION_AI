@@ -13,7 +13,7 @@ app.get('/api/status', (req, res) => {
 
 app.post('/api/chat', async (req, res) => {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25000);
+  const timeout = setTimeout(() => controller.abort(), 55000);
 
   try {
     const apiKey = process.env.AI_API_KEY;
@@ -29,54 +29,44 @@ app.post('/api/chat', async (req, res) => {
       ? req.body.messages
       : [];
 
-    const contents = messages
+    const conversation = messages
       .filter(m => m && ['user', 'assistant'].includes(m.role))
-      .map(m => ({
-        role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{
-          text: String(m.content || '').slice(0, 12000)
-        }]
-      }))
-      .filter(m => m.parts[0].text.trim());
+      .map(m => {
+        const role = m.role === 'assistant' ? 'Assistant' : 'User';
+        return role + ': ' + String(m.content || '').slice(0, 12000);
+      })
+      .filter(Boolean)
+      .join('\n\n');
 
-    if (!contents.length) {
+    if (!conversation.trim()) {
       return res.status(400).json({
         error: 'Please enter a message.'
       });
     }
 
+    const input = `You are Aurevion AI, a helpful and intelligent AI assistant.
+
+Support English, Urdu and Roman Urdu.
+Explain difficult topics step by step.
+Help with education, maths, science, coding and writing.
+Give clear and accurate answers.
+Never invent facts.
+
+Conversation:
+${conversation}`;
+
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+      'https://generativelanguage.googleapis.com/v1beta/interactions',
       {
         method: 'POST',
         signal: controller.signal,
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
         },
         body: JSON.stringify({
-          systemInstruction: {
-            parts: [{
-              text: `You are Aurevion AI, an advanced, friendly and intelligent AI assistant.
-
-Answer like a high-quality AI assistant:
-- Understand the user's actual question.
-- Give accurate, clear and useful answers.
-- Support English, Urdu and Roman Urdu.
-- Explain difficult topics step by step when requested.
-- Help with mathematics, science, coding, education, writing and general knowledge.
-- Use headings and lists when helpful.
-- For coding requests, provide complete working code when appropriate.
-- Never invent facts. If unsure, say so.
-- Keep simple questions concise and complex questions detailed.
-- Follow the user's requested language and format.`
-            }]
-          },
-          contents,
-          generationConfig: {
-            temperature: 0.7,
-            maxOutputTokens: 4096,
-            topP: 0.95
-          }
+          model,
+          input
         })
       }
     );
@@ -89,14 +79,19 @@ Answer like a high-quality AI assistant:
       });
     }
 
-    const answer = data.candidates?.[0]?.content?.parts
-      ?.map(part => part.text || '')
-      .join('')
-      .trim();
+    const answer =
+      data.output_text ||
+      (data.steps || [])
+        .filter(step => step.type === 'model_output')
+        .flatMap(step => step.content || [])
+        .filter(part => part.type === 'text')
+        .map(part => part.text || '')
+        .join('')
+        .trim();
 
     if (!answer) {
       return res.status(500).json({
-        error: 'AI returned an empty response. Please try again.'
+        error: 'AI returned an empty response.'
       });
     }
 
@@ -105,7 +100,7 @@ Answer like a high-quality AI assistant:
   } catch (error) {
     if (error.name === 'AbortError') {
       return res.status(504).json({
-        error: 'AI response timed out. Please try again.'
+        error: 'AI request timed out. Please try again.'
       });
     }
 
@@ -116,10 +111,6 @@ Answer like a high-quality AI assistant:
   } finally {
     clearTimeout(timeout);
   }
-});
-
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/index.html'));
 });
 
 module.exports = app;
