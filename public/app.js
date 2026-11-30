@@ -942,4 +942,355 @@ function toolsPage() {
     </div>
   `;
 
-  view.querySelectorAll(".tool-card").forEach
+  view.querySelectorAll(".tool-card").forEach  view.querySelectorAll(".tool-card").forEach(button => {
+    button.onclick = () => {
+      createChat();
+
+      const prompt = document.getElementById("prompt");
+
+      if (prompt) {
+        prompt.value = button.dataset.prompt;
+      }
+    };
+  });
+}
+
+// =============================================
+// ISLAMIC KNOWLEDGE PAGE
+// =============================================
+
+function quranPage() {
+  heading.textContent = "Islamic Knowledge";
+
+  view.innerHTML = `
+    <div class="page-content">
+      <h1>Islamic Knowledge</h1>
+      <p>Explore Islamic knowledge carefully and responsibly.</p>
+
+      <div class="tools-grid">
+        <button class="tool-card" data-prompt="Explain a Quranic topic with a verified reference.">
+          Quran
+        </button>
+
+        <button class="tool-card" data-prompt="Explain a Hadith topic and its reference, if verified.">
+          Hadith
+        </button>
+
+        <button class="tool-card" data-prompt="Explain an Islamic topic and distinguish verified sources from explanations.">
+          Islamic Questions
+        </button>
+      </div>
+
+      <p>
+        Quran verses, Hadith, Arabic text and references
+        must not be invented. Unverified information
+        must be clearly identified.
+      </p>
+    </div>
+  `;
+
+  view.querySelectorAll(".tool-card").forEach(button => {
+    button.onclick = () => {
+      createChat();
+      const prompt = document.getElementById("prompt");
+
+      if (prompt) prompt.value = button.dataset.prompt;
+    };
+  });
+}
+
+// =============================================
+// SETTINGS
+// =============================================
+
+function settingsPage() {
+  heading.textContent = "Settings";
+
+  view.innerHTML = `
+    <div class="page-content">
+      <h1>Settings</h1>
+
+      <label>Language</label>
+      <select id="languageSelect">
+        <option value="English">English</option>
+        <option value="Urdu">Urdu</option>
+        <option value="Roman Urdu">Roman Urdu</option>
+      </select>
+
+      <br><br>
+
+      <label>Theme</label>
+      <select id="themeSelect">
+        <option value="dark">Dark</option>
+        <option value="light">Light</option>
+      </select>
+
+      <br><br>
+
+      <label>Sound</label>
+      <select id="soundSelect">
+        <option value="true">Enabled</option>
+        <option value="false">Disabled</option>
+      </select>
+
+      <br><br>
+
+      <button id="saveSettings" class="primary">
+        Save Settings
+      </button>
+    </div>
+  `;
+
+  document.getElementById("languageSelect").value = settings.language;
+  document.getElementById("themeSelect").value = settings.theme;
+  document.getElementById("soundSelect").value = String(settings.sound);
+
+  document.getElementById("saveSettings").onclick = () => {
+    settings.language = document.getElementById("languageSelect").value;
+    settings.theme = document.getElementById("themeSelect").value;
+    settings.sound = document.getElementById("soundSelect").value === "true";
+
+    saveSettings();
+    applyTheme();
+
+    notify("Settings saved.");
+  };
+}
+
+// =============================================
+// PLANS
+// =============================================
+
+function plansPage() {
+  heading.textContent = "Upgrade Plans";
+
+  view.innerHTML = `
+    <div class="page-content">
+      <h1>Upgrade Plans</h1>
+
+      <div class="tools-grid">
+        <div class="tool-card">
+          <h2>Free</h2>
+          <p>Basic AI access.</p>
+        </div>
+
+        <div class="tool-card">
+          <h2>Plus</h2>
+          <p>Future expanded features.</p>
+        </div>
+
+        <div class="tool-card">
+          <h2>Pro</h2>
+          <p>Future advanced features.</p>
+        </div>
+      </div>
+
+      <p>No payment system is connected yet.</p>
+    </div>
+  `;
+}
+
+// =============================================
+// ACCOUNT
+// =============================================
+
+function accountPage() {
+  heading.textContent = "Account";
+
+  view.innerHTML = `
+    <div class="page-content">
+      <h1>Account</h1>
+
+      <div class="tool-card">
+        <p>Total chats: ${chats.length}</p>
+        <p>Total messages: ${
+          chats.reduce((n, c) => n + c.messages.length, 0)
+        }</p>
+      </div>
+
+      <br>
+
+      <button id="exportChats" class="primary">
+        Export Chats
+      </button>
+
+      <br><br>
+
+      <button id="clearChats" class="danger">
+        Delete All Chats
+      </button>
+    </div>
+  `;
+
+  document.getElementById("exportChats").onclick = () => {
+    const blob = new Blob(
+      [JSON.stringify(chats, null, 2)],
+      { type: "application/json" }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+
+    a.href = url;
+    a.download = "aurevion-chats.json";
+    a.click();
+
+    URL.revokeObjectURL(url);
+  };
+
+  document.getElementById("clearChats").onclick = () => {
+    if (!confirm("Delete all chats?")) return;
+
+    chats = [];
+    currentChatId = null;
+
+    saveChats();
+    accountPage();
+  };
+}
+
+// =============================================
+// ABOUT
+// =============================================
+
+function aboutPage() {
+  heading.textContent = "About Aurevion";
+
+  view.innerHTML = `
+    <div class="page-content">
+      <h1>About Aurevion AI</h1>
+
+      <h2>Fast · Intelligent · Versatile</h2>
+
+      <p>
+        Aurevion AI is an AI-powered assistant
+        designed for learning, creativity,
+        knowledge and productivity.
+      </p>
+
+      <h3>Features</h3>
+
+      <ul>
+        <li>AI Chat</li>
+        <li>Mathematics assistance</li>
+        <li>Programming assistance</li>
+        <li>Image understanding</li>
+        <li>Voice input</li>
+        <li>Islamic knowledge assistance</li>
+        <li>Multiple languages</li>
+      </ul>
+
+      <p>Version 1.0</p>
+    </div>
+  `;
+}
+
+// =============================================
+// OWNER SETTINGS
+// =============================================
+
+function adminPage() {
+  heading.textContent = "Owner Settings";
+
+  view.innerHTML = `
+    <div class="page-content">
+      <h1>Owner Settings</h1>
+
+      <div class="tool-card">
+        <p>Application: Aurevion AI</p>
+        <p>Frontend: JavaScript</p>
+        <p>Backend: API</p>
+        <p>AI Provider: Groq</p>
+      </div>
+
+      <br>
+
+      <button id="checkServer" class="primary">
+        Check Server
+      </button>
+
+      <div id="serverStatus"></div>
+    </div>
+  `;
+
+  document.getElementById("checkServer").onclick = async () => {
+    const status = document.getElementById("serverStatus");
+    status.textContent = "Checking...";
+
+    try {
+      const response = await fetch("/api/status");
+      const data = await response.json();
+
+      status.innerHTML = `
+        <div class="tool-card">
+          <pre>${escapeHTML(JSON.stringify(data, null, 2))}</pre>
+        </div>
+      `;
+    } catch {
+      status.textContent = "Server connection failed.";
+    }
+  };
+}
+
+// =============================================
+// MOBILE SIDEBAR
+// =============================================
+
+const menuButton = document.getElementById("menu");
+const sidebar = document.getElementById("sidebar");
+
+let backdrop = document.getElementById("backdrop");
+
+if (!backdrop) {
+  backdrop = document.createElement("div");
+  backdrop.id = "backdrop";
+  backdrop.className = "backdrop";
+  document.body.appendChild(backdrop);
+}
+
+function closeSidebar() {
+  sidebar?.classList.remove("open");
+  backdrop?.classList.remove("show");
+}
+
+if (menuButton) {
+  menuButton.onclick = () => {
+    sidebar?.classList.toggle("open");
+    backdrop?.classList.toggle("show");
+  };
+}
+
+backdrop.onclick = closeSidebar;
+
+// =============================================
+// THEME
+// =============================================
+
+function applyTheme() {
+  document.documentElement.setAttribute("data-theme", settings.theme);
+
+  document.body.classList.toggle(
+    "light-theme",
+    settings.theme === "light"
+  );
+
+  document.body.classList.toggle(
+    "dark-theme",
+    settings.theme === "dark"
+  );
+}
+
+// =============================================
+// INITIALIZATION
+// =============================================
+
+loadData();
+applyTheme();
+
+currentChatId = chats.length ? chats[0].id : null;
+
+home();
+
+// =============================================
+// END AUREVION AI
+// =============================================
