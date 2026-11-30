@@ -894,3 +894,369 @@ body {
   visibility: visible;
   opacity: 1;
 }
+
+/* ==========================================
+   AUREVION AI - UNIVERSAL RESPONSIVE UPGRADE
+   Android | iPhone | Tablet | Desktop
+========================================== */
+
+/* Image upload preview */
+.image-upload-area {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.image-preview,
+.image-preview-item {
+  position: relative;
+  width: 76px;
+  height: 76px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-bright);
+  background: var(--bg-elevated);
+}
+
+.image-preview img,
+.image-preview-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.image-preview button,
+.image-preview-item button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0,0,0,.75);
+  color: white;
+  font-size: 12px;
+}
+
+/* Composer action buttons */
+.composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.composer-actions button,
+.attach-btn,
+.voice-btn {
+  min-width: 42px;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  padding: 9px;
+}
+
+.attach-btn,
+.voice-btn {
+  background: var(--bg-elevated);
+  color: var(--accent-2);
+}
+
+.voice-btn.recording {
+  background: rgba(255,80,80,.18);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* Chat message improvements */
+.msg-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.msg-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.msg-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.msg-body th,
+.msg-body td {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+}
+
+.msg-body blockquote {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent-2);
+  background: rgba(20,201,235,.07);
+  border-radius: 5px;
+}
+
+.msg-body pre {
+  max-width: 100%;
+  white-space: pre;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Buttons and inputs */
+button,
+input,
+textarea,
+select {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+/* Chat history */
+.aurevion-history {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.history-item {
+  min-width: 0;
+}
+
+.history-open {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Composer */
+.composer-wrap {
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+.composer {
+  width: 100%;
+  min-width: 0;
+}
+
+.composer textarea {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.composer button {
+  white-space: nowrap;
+}
+
+/* Tablet screens */
+@media (min-width: 821px) and (max-width: 1100px) {
+  :root {
+    --sidebar-w: 235px;
+  }
+
+  .side {
+    padding: 18px 12px;
+  }
+
+  .view {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+
+  .composer-wrap {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+}
+
+/* Universal mobile responsive design */
+@media (max-width: 820px) {
+  .app {
+    width: 100%;
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+
+  .main {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .side {
+    width: min(285px, 85vw);
+    max-width: 85vw;
+    height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .topbar {
+    width: 100%;
+    height: 60px;
+    min-height: 60px;
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .topbar h1 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .view {
+    width: 100%;
+    min-width: 0;
+    padding: 14px 12px 190px;
+  }
+
+  .chat {
+    width: 100%;
+    gap: 12px;
+    padding-bottom: 155px;
+  }
+
+  .msg {
+    max-width: 100%;
+    padding: 13px 14px;
+    font-size: 14px;
+  }
+
+  .msg.user {
+    max-width: 92%;
+  }
+
+  .msg.assistant {
+    width: 100%;
+  }
+
+  .composer-wrap {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    padding: 8px 10px calc(9px + env(safe-area-inset-bottom));
+    background: rgba(6,14,26,.97);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    z-index: 100;
+  }
+
+  .composer {
+    width: 100%;
+    max-width: none;
+    gap: 6px;
+    padding: 6px;
+    border-radius: 16px;
+  }
+
+  .composer textarea {
+    flex: 1;
+    width: 100%;
+    min-height: 44px;
+    max-height: 120px;
+    font-size: 16px;
+    padding: 10px 5px;
+  }
+
+  .composer button {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+
+  .welcome {
+    padding-bottom: 110px;
+  }
+
+  .welcome h2 {
+    font-size: clamp(22px, 6vw, 28px);
+  }
+
+  .suggestions,
+  .grid {
+    grid-template-columns: 1fr;
+  }
+
+  .panel {
+    padding: 15px;
+  }
+
+  .image-preview,
+  .image-preview-item {
+    width: 66px;
+    height: 66px;
+  }
+}
+
+/* Small mobile screens */
+@media (max-width: 380px) {
+  .topbar {
+    padding: 0 8px;
+  }
+
+  .topbar h1 {
+    font-size: 14px;
+  }
+
+  .view {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+
+  .composer-wrap {
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+
+  .composer {
+    gap: 4px;
+    padding: 5px;
+  }
+
+  .composer button {
+    padding: 9px;
+  }
+
+  .msg {
+    padding: 11px;
+    font-size: 13.5px;
+  }
+}
+
+/* Large desktop screens */
+@media (min-width: 1400px) {
+  .view {
+    max-width: 1050px;
+  }
+
+  .composer {
+    max-width: 1000px;
+  }
+}
+
+/* Visibility protection */
+.composer-wrap,
+.composer,
+#prompt,
+#send {
+  visibility: visible;
+  opacity: 1;
+  }
+    
