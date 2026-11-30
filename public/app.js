@@ -1,65 +1,40 @@
-// ==========================================
-// AUREVION AI - COMPLETE FRONTEND UPGRADE
-// ==========================================
 
-const view = document.getElementById('view');
-const heading = document.getElementById('heading');
+// ============================================
+// AUREVION AI - COMPLETE FRONTEND
+// ============================================
 
-let messages = [];
-let speech = null;
-let librariesReady = false;
-let libraryPromise = null;
+const view = document.getElementById("view");
+const heading = document.getElementById("heading");
+const modeSelect = document.getElementById("mode");
+
+const STORAGE_KEY = "aurevion_chats_v2";
+const SETTINGS_KEY = "aurevion_settings_v2";
+
+let chats = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
 let currentChatId = null;
+let isGenerating = false;
+let selectedImages = [];
+let recognition = null;
+let speech = window.speechSynthesis || null;
 
-const STORAGE_KEY = 'aurevion_chats_v1';
-const SETTINGS_KEY = 'aurevion_settings_v1';
+let settings = JSON.parse(
+  localStorage.getItem(SETTINGS_KEY) || "{}"
+);
 
-let chats = loadChats();
-let settings = loadSettings();
+settings.theme ||= "dark";
+settings.language ||= "English";
+settings.sound ??= true;
 
-// ==========================================
-// STORAGE
-// ==========================================
-
-function loadChats() {
-  try {
-    const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
-  }
-}
-
-function loadSettings() {
-  try {
-    return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {
-      theme: 'dark',
-      language: 'English',
-      voice: true
-    };
-  } catch {
-    return {
-      theme: 'dark',
-      language: 'English',
-      voice: true
-    };
-  }
-}
+// --------------------------------------------
+// UTILITIES
+// --------------------------------------------
 
 function saveChats() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
-  } catch {
-    alert('Chat storage is full. Please remove some old chats.');
-  }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
 }
 
 function saveSettings() {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  } catch (error) {
-    console.error('Settings could not be saved:', error);
-  }
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 }
 
 function makeId() {
@@ -67,826 +42,751 @@ function makeId() {
     Math.random().toString(36).slice(2, 8);
 }
 
-// ==========================================
-// LIBRARIES
-// ==========================================
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  })[char]);
+}
 
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const existing = [...document.scripts].find(
-      script => script.src === src
-    );
+function getCurrentChat() {
+  return chats.find(chat => chat.id === currentChatId);
+}
 
-    if (existing && existing.dataset.loaded === 'true') {
-      resolve();
-      return;
-    }
-
-    if (existing) {
-      existing.addEventListener('load', resolve, { once: true });
-      existing.addEventListener('error', reject, { once: true });
-      return;
-    }
-
-    const script = document.createElement('script');
-    script.src = src;
-
-    script.onload = () => {
-      script.dataset.loaded = 'true';
-      resolve();
-    };
-
-    script.onerror = () => {
-      script.remove();
-      reject(new Error('Library failed to load: ' + src));
-    };
-
-    document.head.appendChild(script);
+function formatTime(time) {
+  return new Date(time).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit"
   });
 }
 
-function loadStyle(href) {
-  if (document.querySelector(`link[href="${href}"]`)) {
-    return;
-  }
+function notify(message) {
+  let old = document.getElementById("aurevionNotice");
+  if (old) old.remove();
 
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = href;
-  document.head.appendChild(link);
+  const box = document.createElement("div");
+  box.id = "aurevionNotice";
+  box.textContent = message;
+
+  Object.assign(box.style, {
+    position: "fixed",
+    bottom: "95px",
+    left: "50%",
+    transform: "translateX(-50%)",
+    padding: "11px 18px",
+    background: "#252a38",
+    color: "white",
+    borderRadius: "12px",
+    zIndex: "9999",
+    fontSize: "14px"
+  });
+
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 2800);
 }
 
-function loadLibraries() {
-  if (
-    librariesReady &&
-    window.marked &&
-    window.DOMPurify &&
-    window.renderMathInElement
-  ) {
-    return Promise.resolve();
-  }
+// --------------------------------------------
+// MARKDOWN AND MATH
+// --------------------------------------------
 
-  if (libraryPromise) return libraryPromise;
+function renderMarkdown(text) {
+  let result = escapeHTML(text);
 
-  libraryPromise = (async () => {
+  result = result.replace(
+    /```([\w-]*)\n?([\s\S]*?)```/g,
+    (_, language, code) =>
+      `<pre><code>${code}</code></pre>`
+  );
+
+  result = result.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+  result = result.replace(/\*(.*?)\*/g, "<em>$1</em>");
+  result = result.replace(/`([^`]+)`/g, "<code>$1</code>");
+
+  result = result.replace(/^### (.*)$/gm, "<h3>$1</h3>");
+  result = result.replace(/^## (.*)$/gm, "<h2>$1</h2>");
+  result = result.replace(/^# (.*)$/gm, "<h1>$1</h1>");
+
+  result = result.replace(/\n/g, "<br>");
+
+  return result;
+}
+
+function renderMath(container) {
+  if (window.renderMathInElement) {
     try {
-      loadStyle(
-        'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css'
-      );
-
-      await loadScript(
-        'https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js'
-      );
-
-      await loadScript(
-        'https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js'
-      );
-
-      await loadScript(
-        'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js'
-      );
-
-      await loadScript(
-        'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js'
-      );
-
-      librariesReady = Boolean(
-        window.marked &&
-        window.DOMPurify &&
-        window.renderMathInElement
-      );
-
+      renderMathInElement(container, {
+        delimiters: [
+          { left: "$$", right: "$$", display: true },
+          { left: "\\[", right: "\\]", display: true },
+          { left: "$", right: "$", display: false },
+          { left: "\\(", right: "\\)", display: false }
+        ],
+        throwOnError: false
+      });
     } catch (error) {
-      console.error('Formatting libraries failed:', error);
-      librariesReady = false;
-      libraryPromise = null;
+      console.warn("Math rendering error:", error);
     }
-  })();
-
-  return libraryPromise;
-}
-
-// ==========================================
-// THEME
-// ==========================================
-
-function applyTheme() {
-  document.body.dataset.theme = settings.theme;
-
-  document.body.classList.toggle(
-    'aurevion-light',
-    settings.theme === 'light'
-  );
-
-  document.body.classList.toggle(
-    'aurevion-dark',
-    settings.theme === 'dark'
-  );
-}
-
-// ==========================================
-// CHAT MANAGEMENT
-// ==========================================
-
-function saveCurrentChat() {
-  if (!messages.length) return;
-
-  if (!currentChatId) currentChatId = makeId();
-
-  let chat = chats.find(c => c.id === currentChatId);
-
-  if (!chat) {
-    chat = {
-      id: currentChatId,
-      title:
-        messages.find(m => m.role === 'user')
-          ?.content?.slice(0, 40) || 'New Chat',
-      messages: [],
-      updated: Date.now()
-    };
-
-    chats.unshift(chat);
   }
+}
 
-  chat.messages = messages.slice();
-  chat.updated = Date.now();
+// --------------------------------------------
+// CHAT MANAGEMENT
+// --------------------------------------------
 
-  chats.sort((a, b) => b.updated - a.updated);
+function createChat() {
+  const chat = {
+    id: makeId(),
+    title: "New Chat",
+    messages: [],
+    createdAt: Date.now()
+  };
+
+  chats.unshift(chat);
+  currentChatId = chat.id;
 
   saveChats();
+  showPage("chat");
 }
 
-function newChat() {
-  stopSpeech();
-  saveCurrentChat();
-
-  messages = [];
-  currentChatId = null;
-
-  show('chat');
-}
-
-function openChat(id) {
-  const chat = chats.find(c => c.id === id);
-  if (!chat) return;
-
-  stopSpeech();
-
-  currentChatId = id;
-  messages = Array.isArray(chat.messages)
-    ? chat.messages.slice()
-    : [];
-
-  show('chat');
+function ensureChat() {
+  if (!getCurrentChat()) {
+    createChat();
+  }
 }
 
 function renameChat(id) {
-  const chat = chats.find(c => c.id === id);
+  const chat = chats.find(item => item.id === id);
   if (!chat) return;
 
-  const name = prompt('Enter new chat name:', chat.title);
+  const title = prompt("Enter new chat name:", chat.title);
 
-  if (name && name.trim()) {
-    chat.title = name.trim().slice(0, 100);
+  if (title && title.trim()) {
+    chat.title = title.trim();
     saveChats();
-    show('chat');
+    renderHistory();
   }
 }
 
 function deleteChat(id) {
-  if (!confirm('Delete this chat permanently?')) return;
+  if (!confirm("Delete this conversation?")) return;
 
-  chats = chats.filter(c => c.id !== id);
+  chats = chats.filter(chat => chat.id !== id);
 
   if (currentChatId === id) {
-    stopSpeech();
-    currentChatId = null;
-    messages = [];
+    currentChatId = chats[0]?.id || null;
   }
 
   saveChats();
-  show('chat');
+
+  if (!currentChatId) {
+    createChat();
+  } else {
+    showPage("chat");
+  }
 }
 
 function renderHistory() {
-  const history = document.getElementById('history');
-  if (!history) return;
+  const container = document.getElementById("chatHistory");
+  if (!container) return;
 
-  history.innerHTML = chats.map(chat => `
-    <div class="history-item">
-      <button class="history-open"
-        data-open-chat="${escapeHtml(chat.id)}"
-        title="${escapeHtml(chat.title)}">
-        ${escapeHtml(chat.title)}
-      </button>
-
-      <div class="history-actions">
-        <button data-rename-chat="${escapeHtml(chat.id)}"
-          title="Rename">✏️</button>
-
-        <button data-delete-chat="${escapeHtml(chat.id)}"
-          title="Delete">🗑️</button>
+  container.innerHTML = `
+    <h3>Recent Chats</h3>
+    ${chats.map(chat => `
+      <div class="history-item"
+           data-history-id="${escapeHTML(chat.id)}">
+        <button class="history-open">
+          ${escapeHTML(chat.title)}
+        </button>
+        <button class="history-rename" title="Rename">✎</button>
+        <button class="history-delete" title="Delete">×</button>
       </div>
-    </div>
-  `).join('');
+    `).join("")}
+  `;
 
-  history.onclick = event => {
-    const open = event.target.closest('[data-open-chat]');
-    const rename = event.target.closest('[data-rename-chat]');
-    const del = event.target.closest('[data-delete-chat]');
+  container.onclick = event => {
+    const item = event.target.closest("[data-history-id]");
+    if (!item) return;
 
-    if (open) openChat(open.dataset.openChat);
-    if (rename) renameChat(rename.dataset.renameChat);
-    if (del) deleteChat(del.dataset.deleteChat);
+    const id = item.dataset.historyId;
+
+    if (event.target.closest(".history-delete")) {
+      deleteChat(id);
+    } else if (event.target.closest(".history-rename")) {
+      renameChat(id);
+    } else {
+      currentChatId = id;
+      showPage("chat");
+    }
   };
 }
 
-// ==========================================
-// HOME / CHAT
-// ==========================================
+// --------------------------------------------
+// CHAT PAGE
+// --------------------------------------------
 
 function home() {
+  heading.textContent = "Aurevion AI";
+
   view.innerHTML = `
-    <div class="aurevion-history">
-      <h3>Saved Chats</h3>
-      <div id="history"></div>
-    </div>
+    <div class="aurevion-layout">
 
-    <div class="welcome">
-      <img src="/logo.png" alt="Aurevion AI Logo">
+      <aside class="aurevion-history" id="chatHistory">
+      </aside>
 
-      <h1>What can I help with?</h1>
+      <section class="aurevion-chat">
 
-      <p class="muted">
-        Ask about learning, maths, coding, science,
-        writing and more.
-      </p>
+        <div class="welcome" id="welcome">
+          <h1>Welcome to Aurevion AI</h1>
+          <p>Your intelligent assistant for learning, creating and exploring.</p>
 
-      <div class="suggestions">
-        <button data-prompt="Explain a difficult topic in simple words.">
-          Explain a topic
-        </button>
-
-        <button data-prompt="Solve this math problem step by step:">
-          Math solver
-        </button>
-
-        <button data-prompt="Help me write and improve a paragraph.">
-          Writing assistant
-        </button>
-      </div>
-    </div>
-
-    <div id="chat" class="chat"></div>
-
-    <div class="composer">
-      <textarea id="prompt"
-        placeholder="Message Aurevion AI…"
-        aria-label="Message Aurevion AI"></textarea>
-
-      <button id="send" class="primary">Send</button>
-    </div>
-  `;
-
-  renderHistory();
-  renderMessages();
-
-  document.querySelectorAll('[data-prompt]').forEach(button => {
-    button.onclick = () => {
-      const input = document.getElementById('prompt');
-
-      if (input) {
-        input.value = button.dataset.prompt;
-        input.focus();
-      }
-    };
-  });
-
-  const sendButton = document.getElementById('send');
-  const promptInput = document.getElementById('prompt');
-
-  if (sendButton) sendButton.onclick = send;
-
-  if (promptInput) {
-    promptInput.onkeydown = event => {
-      if (
-        event.key === 'Enter' &&
-        !event.shiftKey
-      ) {
-        event.preventDefault();
-        send();
-      }
-    };
-  }
-
-  const chat = document.getElementById('chat');
-
-  if (chat) {
-    chat.onclick = async event => {
-      const button = event.target.closest('[data-action]');
-      if (!button) return;
-
-      const action = button.dataset.action;
-      const index = Number(button.dataset.index);
-
-      if (action === 'copy-answer') {
-        await copyText(messages[index]?.content || '');
-        button.textContent = 'Copied!';
-      }
-
-      if (action === 'speak') {
-        speak(messages[index]?.content || '');
-      }
-
-      if (action === 'stop-speech') {
-        stopSpeech();
-      }
-
-      if (action === 'copy-code') {
-        await copyText(button.dataset.code || '');
-        button.textContent = 'Copied!';
-      }
-    };
-  }
-}
-
-// ==========================================
-// HTML SAFETY
-// ==========================================
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, char => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  })[char]);
-}
-
-// ==========================================
-// MATH NORMALIZATION
-// ==========================================
-
-function normalizeMathContent(content) {
-  let text = String(content || '');
-
-  // Convert standalone square-bracket math blocks
-  // into standard display math delimiters.
-  text = text.replace(
-    /(^|\n)\[\s*\n([\s\S]*?)\n\s*\](?=\n|$)/g,
-    (match, prefix, equation) => {
-      if (
-        /\\(frac|sqrt|sum|int|cdot|times|nabla|rho|alpha|beta|theta|omega|mathbf|mathrm|partial|Delta|pi|begin|lim|sin|cos|tan|log|ln)\b/.test(equation)
-      ) {
-        return prefix + '\\[\n' + equation.trim() + '\n\\]';
-      }
-
-      return match;
-    }
-  );
-
-  return text;
-}
-
-// ==========================================
-// MARKDOWN
-// ==========================================
-
-function renderMarkdown(content) {
-  const normalized = normalizeMathContent(content);
-
-  if (!window.marked || !window.DOMPurify) {
-    return escapeHtml(normalized).replace(/\n/g, '<br>');
-  }
-
-  const rawHTML = window.marked.parse(normalized, {
-    gfm: true,
-    breaks: true
-  });
-
-  return window.DOMPurify.sanitize(rawHTML);
-}
-
-function addCodeButtons(container) {
-  container.querySelectorAll('pre').forEach(pre => {
-    if (pre.querySelector('.code-copy')) return;
-
-    const code = pre.querySelector('code');
-    if (!code) return;
-
-    const button = document.createElement('button');
-
-    button.className = 'code-copy';
-    button.textContent = 'Copy code';
-    button.dataset.action = 'copy-code';
-    button.dataset.code = code.textContent;
-
-    pre.insertBefore(button, pre.firstChild);
-  });
-}
-
-// ==========================================
-// MATH RENDERING
-// ==========================================
-
-function renderMath(container) {
-  if (!window.renderMathInElement || !container) return;
-
-  try {
-    window.renderMathInElement(container, {
-      delimiters: [
-        { left: '$$', right: '$$', display: true },
-        { left: '\\[', right: '\\]', display: true },
-        { left: '\\(', right: '\\)', display: false },
-        { left: '$', right: '$', display: false }
-      ],
-
-      throwOnError: false,
-      strict: false,
-
-      ignoredTags: [
-        'script',
-        'noscript',
-        'style',
-        'textarea',
-        'pre',
-        'code'
-      ]
-    });
-
-  } catch (error) {
-    console.error('Math rendering error:', error);
-  }
-}
-
-// ==========================================
-// RENDER CHAT MESSAGES
-// ==========================================
-
-function renderMessages() {
-  const chat = document.getElementById('chat');
-  if (!chat) return;
-
-  chat.innerHTML = messages.map((message, index) => {
-    const content = message.role === 'assistant'
-      ? renderMarkdown(message.content)
-      : escapeHtml(message.content).replace(/\n/g, '<br>');
-
-    if (message.role === 'assistant') {
-      return `
-        <div class="msg assistant">
-          <div class="answer-content">${content}</div>
-
-          <div class="answer-actions">
-            <button data-action="copy-answer"
-              data-index="${index}">
-              📋 Copy
+          <div class="suggestions">
+            <button data-prompt="Explain a Physics concept step by step.">
+              📘 Explain Physics
             </button>
-
-            <button data-action="speak"
-              data-index="${index}">
-              🔊 Listen
+            <button data-prompt="Help me write a Python program.">
+              💻 Write Code
             </button>
-
-            <button data-action="stop-speech"
-              data-index="${index}">
-              ⏹ Stop
+            <button data-prompt="Explain this topic in simple English.">
+              📚 Study Help
+            </button>
+            <button data-prompt="Give me creative ideas.">
+              ✨ Creative Ideas
             </button>
           </div>
         </div>
-      `;
-    }
 
-    return `<div class="msg user">${content}</div>`;
-  }).join('');
+        <div id="messages" class="messages"></div>
 
-  chat.querySelectorAll('.answer-content').forEach(container => {
-    addCodeButtons(container);
-    renderMath(container);
-  });
+        <div id="imagePreview" class="image-preview"></div>
 
-  chat.scrollTop = chat.scrollHeight;
-}
+        <div class="composer-wrap">
+          <div class="composer">
 
-// ==========================================
-// COPY
-// ==========================================
+            <input
+              type="file"
+              id="imageInput"
+              accept="image/*"
+              multiple
+              hidden
+            >
 
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
+            <button id="uploadImage" title="Upload photo">＋</button>
 
-  } catch {
-    const textarea = document.createElement('textarea');
+            <textarea
+              id="prompt"
+              placeholder="Message Aurevion AI..."
+              rows="1"
+            ></textarea>
 
-    textarea.value = text;
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
+            <button id="voiceInput" title="Voice input">🎤</button>
 
-    document.body.appendChild(textarea);
-    textarea.select();
+            <button id="send" class="primary">➤</button>
 
-    try {
-      document.execCommand('copy');
-    } catch (error) {
-      console.error(error);
-    }
+          </div>
 
-    textarea.remove();
-  }
-}
+          <small>AI can make mistakes. Verify important information.</small>
+        </div>
 
-// ==========================================
-// CLEAN TEXT FOR VOICE
-// ==========================================
-
-function plainText(content) {
-  return String(content)
-    .replace(/```[\s\S]*?```/g, match => match.replace(/```/g, ''))
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\$\$([\s\S]*?)\$\$/g, '$1')
-    .replace(/\\\[([\s\S]*?)\\\]/g, '$1')
-    .replace(/\\\((.*?)\\\)/g, '$1')
-    .replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '$1 divided by $2')
-    .replace(/\\sqrt\s*\{([^{}]*)\}/g, 'square root of $1')
-    .replace(/\\cdot|\\times/g, ' times ')
-    .replace(/\\pm/g, ' plus or minus ')
-    .replace(/\\rho/g, ' rho ')
-    .replace(/\\alpha/g, ' alpha ')
-    .replace(/\\beta/g, ' beta ')
-    .replace(/\\theta/g, ' theta ')
-    .replace(/\\omega/g, ' omega ')
-    .replace(/\\Delta/g, ' Delta ')
-    .replace(/\\nabla/g, ' gradient ')
-    .replace(/\\mathbf\s*\{([^{}]*)\}/g, '$1')
-    .replace(/\\mathrm\s*\{([^{}]*)\}/g, '$1')
-    .replace(/\\left|\\right/g, '')
-    .replace(/\\,/g, ' ')
-    .replace(/\\;/g, ' ')
-    .replace(/\\!/g, '')
-    .replace(/\\[a-zA-Z]+/g, '')
-    .replace(/[{}\[\]]/g, ' ')
-    .replace(/!\[.*?\]\(.*?\)/g, '')
-    .replace(/\[([^\]]+)\]\(.*?\)/g, '$1')
-    .replace(/[#*_~>|]/g, '')
-    .replace(/<[^>]*>/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-// ==========================================
-// VOICE
-// ==========================================
-
-function speak(content) {
-  if (!settings.voice) {
-    alert('Voice is disabled in Settings.');
-    return;
-  }
-
-  if (!('speechSynthesis' in window)) {
-    alert('Voice playback is not supported in this browser.');
-    return;
-  }
-
-  stopSpeech();
-
-  speech = new SpeechSynthesisUtterance(
-    plainText(content)
-  );
-
-  speech.lang = settings.language === 'Urdu'
-    || settings.language === 'Roman Urdu'
-    ? 'ur-PK'
-    : 'en-US';
-
-  speech.rate = 1;
-  speech.pitch = 1;
-
-  speech.onerror = event => {
-    console.error('Speech error:', event.error);
-  };
-
-  window.speechSynthesis.speak(speech);
-}
-
-function stopSpeech() {
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-  }
-
-  speech = null;
-}
-
-// ==========================================
-// SEND
-// ==========================================
-
-async function send() {
-  const prompt = document.getElementById('prompt');
-  if (!prompt) return;
-
-  const text = prompt.value.trim();
-  if (!text) return;
-
-  prompt.value = '';
-
-  messages.push({
-    role: 'user',
-    content: text
-  });
-
-  saveCurrentChat();
-  renderMessages();
-  renderHistory();
-
-  const chat = document.getElementById('chat');
-  if (!chat) return;
-
-  chat.insertAdjacentHTML(
-    'beforeend',
-    '<div id="loading" class="msg assistant muted">Thinking…</div>'
-  );
-
-  chat.scrollTop = chat.scrollHeight;
-
-  try {
-    await loadLibraries();
-
-    const response = await fetch('/api/chat', {
-      method: 'POST',
-
-      headers: {
-        'Content-Type': 'application/json'
-      },
-
-      body: JSON.stringify({
-        messages,
-        mode: document.getElementById('mode')?.value
-      })
-    });
-
-    const data = await response.json();
-
-    document.getElementById('loading')?.remove();
-
-    if (!response.ok) {
-      throw new Error(data.error || 'Request failed');
-    }
-
-    messages.push({
-      role: 'assistant',
-      content: data.answer || 'No answer received.'
-    });
-
-    saveCurrentChat();
-    renderMessages();
-    renderHistory();
-
-  } catch (error) {
-    document.getElementById('loading')?.remove();
-
-    messages.push({
-      role: 'assistant',
-      content: 'Error: ' + error.message
-    });
-
-    saveCurrentChat();
-    renderMessages();
-    renderHistory();
-  }
-}
-
-// ==========================================
-// AI TOOLS
-// ==========================================
-
-function tools() {
-  const toolNames = [
-    'Math Solver',
-    'Writing Assistant',
-    'Text Summarizer',
-    'Translation',
-    'Grammar Checker',
-    'Physics',
-    'Chemistry',
-    'Computer Science',
-    'Programming',
-    'MCQ Generator',
-    'Study Assistant',
-    'General Knowledge'
-  ];
-
-  view.innerHTML = `
-    <h2>AI Tools</h2>
-
-    <p class="muted">
-      Choose a tool to start a focused chat.
-    </p>
-
-    <div class="grid">
-      ${toolNames.map(name => `
-        <button class="panel tool"
-          data-tool="${escapeHtml(name)}">
-
-          <h3>${escapeHtml(name)}</h3>
-
-          <p class="muted">
-            Open a focused assistant prompt
-          </p>
-        </button>
-      `).join('')}
+      </section>
     </div>
   `;
 
-  document.querySelectorAll('[data-tool]').forEach(button => {
+  renderHistory();
+  renderMessages();
+  setupComposer();
+  setupSuggestions();
+}
+
+function setupSuggestions() {
+  view.querySelectorAll("[data-prompt]").forEach(button => {
     button.onclick = () => {
-      saveCurrentChat();
-
-      messages = [{
-        role: 'user',
-        content: 'Act as my ' +
-          button.dataset.tool +
-          '. Help me with:'
-      }];
-
-      currentChatId = null;
-
-      show('chat');
+      const input = document.getElementById("prompt");
+      input.value = button.dataset.prompt;
+      input.focus();
     };
   });
 }
 
-// ==========================================
-// ISLAMIC KNOWLEDGE
-// ==========================================
+// --------------------------------------------
+// MESSAGE DISPLAY
+// --------------------------------------------
 
-function quran() {
-  view.innerHTML = `
-    <h2>Islamic Knowledge</h2>
+function renderMessages() {
+  const container = document.getElementById("messages");
+  const welcome = document.getElementById("welcome");
 
-    <div class="panel">
-      <h3>Quran Reader</h3>
+  if (!container) return;
 
-      <p>
-        A verified Quran data source is required
-        for accurate Quran text and translations.
-      </p>
+  const chat = getCurrentChat();
+  const messages = chat?.messages || [];
+
+  if (welcome) {
+    welcome.style.display = messages.length ? "none" : "block";
+  }
+
+  container.innerHTML = messages.map((message, index) => `
+    <div class="message ${message.role === "user" ? "user-message" : "ai-message"}">
+
+      <div class="message-label">
+        ${message.role === "user" ? "You" : "Aurevion AI"}
+      </div>
+
+      <div class="message-content">
+        ${message.images?.length ? message.images.map(src => `
+          <img src="${src}" alt="Uploaded image"
+               style="max-width:220px;max-height:200px;border-radius:12px;display:block;margin:8px 0">
+        `).join("") : ""}
+
+        ${renderMarkdown(message.content || "")}
+      </div>
+
+      <div class="message-actions">
+        <small>${formatTime(message.time || Date.now())}</small>
+
+        ${message.role === "assistant" ? `
+          <button data-copy="${index}">Copy</button>
+          <button data-speak="${index}">🔊</button>
+          <button data-regenerate="${index}">↻</button>
+        ` : `
+          <button data-copy="${index}">Copy</button>
+        `}
+      </div>
+
     </div>
+  `).join("");
 
-    <div class="panel">
-      <h3>Islamic Q&amp;A</h3>
+  renderMath(container);
 
-      <p>
-        Ask Islamic knowledge questions using AI Chat.
-        Verify references with trusted sources.
-      </p>
+  container.scrollTop = container.scrollHeight;
 
-      <button id="askIslamic" class="primary">
-        Ask a question
-      </button>
-    </div>
-  `;
+  container.onclick = event => {
+    const copyButton = event.target.closest("[data-copy]");
+    const speakButton = event.target.closest("[data-speak]");
+    const regenerateButton = event.target.closest("[data-regenerate]");
 
-  document.getElementById('askIslamic').onclick = () => {
-    saveCurrentChat();
+    if (copyButton) {
+      const message = messages[Number(copyButton.dataset.copy)];
+      navigator.clipboard.writeText(message.content || "")
+        .then(() => notify("Copied!"))
+        .catch(() => notify("Copy not available"));
+    }
 
-    messages = [{
-      role: 'user',
-      content: 'Help me with an Islamic knowledge question:'
-    }];
+    if (speakButton) {
+      const message = messages[Number(speakButton.dataset.speak)];
+      speakText(message.content || "");
+    }
 
-    currentChatId = null;
-
-    show('chat');
+    if (regenerateButton) {
+      regenerateLastAnswer();
+    }
   };
 }
 
-// ==========================================
+// --------------------------------------------
+// IMAGE UPLOAD
+// --------------------------------------------
+
+function setupImageUpload() {
+  const input = document.getElementById("imageInput");
+  const button = document.getElementById("uploadImage");
+  const preview = document.getElementById("imagePreview");
+
+  if (!input || !button || !preview) return;
+
+  button.onclick = () => input.click();
+
+  input.onchange = async () => {
+    const files = [...input.files];
+
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) continue;
+
+      if (file.size > 5 * 1024 * 1024) {
+        notify("Each image must be smaller than 5 MB.");
+        continue;
+      }
+
+      if (selectedImages.length >= 4) {
+        notify("Maximum 4 images per message.");
+        break;
+      }
+
+      const data = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(file);
+      });
+
+      if (data) selectedImages.push(data);
+    }
+
+    renderImagePreview();
+    input.value = "";
+  };
+}
+
+function renderImagePreview() {
+  const preview = document.getElementById("imagePreview");
+  if (!preview) return;
+
+  preview.innerHTML = selectedImages.map((image, index) => `
+    <div style="display:inline-block;position:relative;margin:6px">
+      <img src="${image}"
+           style="width:75px;height:75px;object-fit:cover;border-radius:10px">
+      <button data-remove-image="${index}"
+              style="position:absolute;top:-6px;right:-6px">×</button>
+    </div>
+  `).join("");
+
+  preview.querySelectorAll("[data-remove-image]").forEach(button => {
+    button.onclick = () => {
+      selectedImages.splice(Number(button.dataset.removeImage), 1);
+      renderImagePreview();
+    };
+  });
+}
+
+// --------------------------------------------
+// VOICE INPUT
+// --------------------------------------------
+
+function setupVoice() {
+  const button = document.getElementById("voiceInput");
+  if (!button) return;
+
+  const SpeechRecognition =
+    window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  if (!SpeechRecognition) {
+    button.onclick = () => notify(
+      "Voice recognition is not supported by this browser."
+    );
+    return;
+  }
+
+  button.onclick = () => {
+    if (recognition) {
+      recognition.stop();
+      recognition = null;
+      button.textContent = "🎤";
+      return;
+    }
+
+    recognition = new SpeechRecognition();
+    recognition.lang =
+      settings.language === "Urdu" ||
+      settings.language === "Roman Urdu"
+        ? "ur-PK"
+        : "en-US";
+
+    recognition.interimResults = true;
+    recognition.continuous = false;
+
+    recognition.onstart = () => {
+      button.textContent = "🔴";
+      notify("Listening...");
+    };
+
+    recognition.onresult = event => {
+      let result = "";
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        result += event.results[i][0].transcript;
+      }
+
+      document.getElementById("prompt").value = result;
+    };
+
+    recognition.onerror = () => {
+      notify("Voice input could not be completed.");
+    };
+
+    recognition.onend = () => {
+      button.textContent = "🎤";
+      recognition = null;
+    };
+
+    recognition.start();
+  };
+}
+
+// --------------------------------------------
+// TEXT TO SPEECH
+// --------------------------------------------
+
+function speakText(text) {
+  if (!speech) {
+    notify("Speech is not supported.");
+    return;
+  }
+
+  speech.cancel();
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang =
+    settings.language === "Urdu" ||
+    settings.language === "Roman Urdu"
+      ? "ur-PK"
+      : "en-US";
+
+  speech.speak(utterance);
+}
+
+// --------------------------------------------
+// SEND MESSAGE
+// --------------------------------------------
+
+function setupComposer() {
+  const input = document.getElementById("prompt");
+  const sendButton = document.getElementById("send");
+
+  setupImageUpload();
+  setupVoice();
+
+  sendButton.onclick = sendMessage;
+
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      sendMessage();
+    }
+  });
+}
+
+async function sendMessage() {
+  if (isGenerating) return;
+
+  const input = document.getElementById("prompt");
+  if (!input) return;
+
+  const text = input.value.trim();
+
+  if (!text && selectedImages.length === 0) return;
+
+  ensureChat();
+
+  const chat = getCurrentChat();
+  const images = [...selectedImages];
+
+  chat.messages.push({
+    role: "user",
+    content: text,
+    images,
+    time: Date.now()
+  });
+
+  if (chat.messages.length === 1) {
+    chat.title = text.slice(0, 35) || "Image conversation";
+  }
+
+  input.value = "";
+  selectedImages = [];
+  renderImagePreview();
+  saveChats();
+  renderMessages();
+  renderHistory();
+
+  await requestAI(chat);
+}
+
+async function requestAI(chat) {
+  isGenerating = true;
+
+  const sendButton = document.getElementById("send");
+  if (sendButton) sendButton.disabled = true;
+
+  const loading = document.createElement("div");
+  loading.id = "aiLoading";
+  loading.className = "message ai-message";
+  loading.textContent = "Aurevion AI is thinking...";
+  document.getElementById("messages")?.appendChild(loading);
+
+  try {
+    const payloadMessages = chat.messages.map(message => ({
+      role: message.role,
+      content: message.content || "",
+      images: message.images || []
+    }));
+
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        messages: payloadMessages,
+        mode: modeSelect?.value || "quick",
+        language: settings.language
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error("Server error: " + response.status);
+    }
+
+    const data = await response.json();
+
+    const answer =
+      data.answer ||
+      data.response ||
+      data.message ||
+      data.content ||
+      data.choices?.[0]?.message?.content;
+
+    if (!answer) {
+      throw new Error("No answer received from AI.");
+    }
+
+    chat.messages.push({
+      role: "assistant",
+      content: answer,
+      time: Date.now()
+    });
+
+  } catch (error) {
+    console.error(error);
+
+    chat.messages.push({
+      role: "assistant",
+      content:
+        "Sorry, I could not get a response. Please check your connection and try again.\n\nError: " +
+        error.message,
+      time: Date.now()
+    });
+  } finally {
+    isGenerating = false;
+    document.getElementById("aiLoading")?.remove();
+
+    saveChats();
+    renderMessages();
+    renderHistory();
+
+    const button = document.getElementById("send");
+    if (button) button.disabled = false;
+  }
+}
+
+async function regenerateLastAnswer() {
+  const chat = getCurrentChat();
+  if (!chat || isGenerating) return;
+
+  if (chat.messages.at(-1)?.role === "assistant") {
+    chat.messages.pop();
+  }
+
+  if (!chat.messages.some(message => message.role === "user")) return;
+
+  saveChats();
+  renderMessages();
+
+  await requestAI(chat);
+}
+
+// --------------------------------------------
+// AI TOOLS
+// --------------------------------------------
+
+function toolsPage() {
+  heading.textContent = "AI Tools";
+
+  view.innerHTML = `
+    <div class="page-content">
+      <h1>AI Tools</h1>
+      <p>Choose a tool to start.</p>
+
+      <div class="tool-grid">
+        <button data-tool="Explain a topic in simple language.">📚 Explain Topic</button>
+        <button data-tool="Summarize the following text: ">📝 Summarizer</button>
+        <button data-tool="Translate this text into Urdu: ">🌐 Translator</button>
+        <button data-tool="Write a professional email about: ">✉️ Email Writer</button>
+        <button data-tool="Generate Python code for: ">💻 Code Generator</button>
+        <button data-tool="Create a study plan for: ">📅 Study Planner</button>
+        <button data-tool="Give creative ideas for: ">✨ Idea Generator</button>
+        <button data-tool="Explain this mathematical problem step by step: ">➗ Math Helper</button>
+      </div>
+    </div>
+  `;
+
+  view.querySelectorAll("[data-tool]").forEach(button => {
+    button.onclick = () => {
+      createChat();
+      const input = document.getElementById("prompt");
+      input.value = button.dataset.tool;
+      input.focus();
+    };
+  });
+}
+
+// --------------------------------------------
+// ISLAMIC KNOWLEDGE
+// --------------------------------------------
+
+function quranPage() {
+  heading.textContent = "Islamic Knowledge";
+
+  view.innerHTML = `
+    <div class="page-content">
+      <h1>Islamic Knowledge</h1>
+
+      <p>Ask questions about Quran, Hadith and Islamic studies.</p>
+
+      <div class="tool-grid">
+        <button data-question="Explain a Quranic topic with verified references.">
+          📖 Quran Explanation
+        </button>
+
+        <button data-question="Explain an Islamic concept and clearly identify reliable sources.">
+          ◈ Islamic Studies
+        </button>
+
+        <button data-question="Explain the difference between Hadith and Sunnah.">
+          📚 Hadith Learning
+        </button>
+
+        <button data-question="Help me understand an Islamic history topic with verified sources.">
+          🕌 Islamic History
+        </button>
+      </div>
+
+      <p><strong>Accuracy rule:</strong> Quran verses, Hadith text, references and authenticity must not be invented. Unverified information must be clearly labelled.</p>
+    </div>
+  `;
+
+  view.querySelectorAll("[data-question]").forEach(button => {
+    button.onclick = () => {
+      createChat();
+      document.getElementById("prompt").value =
+        button.dataset.question;
+      document.getElementById("prompt").focus();
+    };
+  });
+}
+
+// --------------------------------------------
 // SETTINGS
-// ==========================================
+// --------------------------------------------
 
 function settingsPage() {
+  heading.textContent = "Settings";
+
   view.innerHTML = `
-    <h2>Settings</h2>
+    <div class="page-content">
+      <h1>Settings</h1>
 
-    <div class="panel">
-      <h3>Appearance</h3>
+      <label>Language</label>
+      <select id="languageSelect">
+        <option>English</option>
+        <option>Urdu</option>
+        <option>Roman Urdu</option>
+      </select>
 
-      <label for="themeSelect">Theme</label>
+      <br><br>
 
+      <label>Theme</label>
       <select id="themeSelect">
         <option value="dark">Dark</option>
-        <option value="light">Light</option>
-      </select>
-    </div>
-
-    <div class="panel">
-      <h3>Language Preference</h3>
-
-      <label for="languageSelect">Language</label>
-
-      <select id="languageSelect">
-        <option value="English">English</option>
-      
+        <op
