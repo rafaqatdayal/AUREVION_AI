@@ -667,4 +667,109 @@ select:focus, input:focus, textarea:focus {
     max-width: 92%;
   }
   }
-  
+/* AUREVION AI - UPGRADE */
+
+.aurevion-history {
+  padding: 12px;
+  margin-bottom: 15px;
+}
+
+.aurevion-history h3 {
+  font-size: 16px;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px;
+  border-radius: 10px;
+  margin-bottom: 5px;
+}
+
+.history-open {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.history-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.history-actions button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 6px;
+}
+
+.panel {
+  margin-bottom: 15px;
+}
+
+.panel select {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 10px;
+}
+
+.panel input[type="checkbox"] {
+  margin-right: 8px;
+}
+
+.aurevion-light {
+  background: #f5f5f5;
+  color: #171717;
+}
+
+.aurevion-light .panel,
+.aurevion-light .msg.assistant,
+.aurevion-light .history-item {
+  background: #ffffff;
+  color: #171717;
+}
+
+.aurevion-dark {
+  background: #111111;
+  color: #ffffff;
+}
+
+.aurevion-dark .panel,
+.aurevion-dark .msg.assistant,
+.aurevion-dark .history-item {
+  background: #202020;
+  color: #ffffff;
+}
+
+.history-item button:hover {
+  opacity: 0.75;
+}
+
+.danger {
+  background: #c0392b;
+  color: #ffffff;
+  border: none;
+  padding: 10px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.history-open {
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.history-item {
+  flex-wrap: wrap;
+    }  
