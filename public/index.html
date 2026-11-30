@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
 
   <title>Aurevion AI</title>
 
@@ -13,7 +13,7 @@
 
   <div class="app">
 
-    <aside class="side">
+    <aside class="side" id="sidebar">
 
       <div class="brand">
         <img src="/logo.png" alt="Aurevion AI Logo">
@@ -24,7 +24,7 @@
         ＋ New chat
       </button>
 
-      <nav>
+      <nav class="nav-list">
 
         <button class="nav active" data-view="chat">
           ✦ AI Chat
@@ -66,29 +66,23 @@
 
     </aside>
 
-    <main>
+    <main class="main">
 
-      <header>
+      <header class="topbar">
 
-        <button id="menu" class="mobile">
+        <button id="menu" class="mobile-only" aria-label="Open menu">
           ☰
         </button>
 
         <h2 id="heading">Aurevion AI</h2>
 
-        <select id="mode">
+        <select id="mode" aria-label="AI response mode">
 
-          <option value="quick">
-            Quick answer
-          </option>
+          <option value="quick">Quick answer</option>
 
-          <option value="detailed">
-            Detailed answer
-          </option>
+          <option value="detailed">Detailed answer</option>
 
-          <option value="step">
-            Step-by-step
-          </option>
+          <option value="step">Step-by-step</option>
 
         </select>
 
