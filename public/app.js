@@ -942,7 +942,7 @@ function toolsPage() {
     </div>
   `;
 
-  view.querySelectorAll(".tool-card").forEach  view.querySelectorAll(".tool-card").forEach(button => {
+  view.querySelectorAll(".tool-card").forEach(button => {
     button.onclick = () => {
       createChat();
 
