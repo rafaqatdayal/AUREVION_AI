@@ -465,19 +465,34 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    // ======================================
-    // EXTRACT ANSWER
-    // ======================================
+    // ==========================================
+// EXTRACT ANSWER - DEBUG
+// ==========================================
 
-    const answer = data.choices?.[0]?.message?.content;
+const choice = data.choices?.[0];
+const answer = choice?.message?.content;
 
-    if (typeof answer !== 'string' || !answer.trim()) {
-      console.error('Empty AI response:', JSON.stringify(data));
+if (typeof answer !== 'string' || !answer.trim()) {
+  console.error('AI response diagnostic:', {
+    model: selectedModel,
+    finish_reason: choice?.finish_reason,
+    response_id: data.id,
+    has_choices: Array.isArray(data.choices),
+    choice_count: data.choices?.length,
+    message: choice?.message
+      ? {
+          role: choice.message.role,
+          content_type: typeof choice.message.content,
+          content: choice.message.content
+        }
+      : null
+  });
 
-      return res.status(502).json({
-        error: 'AI returned an empty response. Please try again.'
-      });
-    }
+  return res.status(502).json({
+    error: 'AI returned an empty response.',
+    finish_reason: choice?.finish_reason || 'unknown'
+  });
+}
 
     // ======================================
     // SUCCESS
