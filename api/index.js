@@ -1,4 +1,3 @@
-
 const express = require('express');
 const path = require('path');
 
@@ -206,8 +205,9 @@ function getModeInstruction(mode) {
   }
 }
 
+// PART 2 WILL CONTINUE BELOW
 // ==========================================
-// AUREVION AI CHAT API
+// AUREVION AI CHAT API - VALIDATION
 // ==========================================
 
 app.post('/api/chat', async (req, res) => {
@@ -287,9 +287,9 @@ app.post('/api/chat', async (req, res) => {
       ? body.images
       : [];
 
-    if (suppliedImages.length > 4) {
+    if (suppliedImages.length > 3) {
       return res.status(400).json({
-        error: 'You can upload a maximum of 4 images.'
+        error: 'You can upload a maximum of 3 images.'
       });
     }
 
@@ -351,7 +351,6 @@ app.post('/api/chat', async (req, res) => {
     }));
 
     if (images.length > 0) {
-      // Images are attached to the latest user message.
       let lastUserIndex = -1;
 
       for (let i = finalConversation.length - 1; i >= 0; i--) {
@@ -386,17 +385,18 @@ app.post('/api/chat', async (req, res) => {
       };
     }
 
-    // --------------------------------------
+    // PART 3 WILL CONTINUE BELOW
+      // ======================================
     // SELECT AI MODEL
-    // --------------------------------------
+    // ======================================
 
     const selectedModel = images.length > 0
       ? visionModel
       : normalModel;
 
-    // --------------------------------------
+    // ======================================
     // GROQ API REQUEST
-    // --------------------------------------
+    // ======================================
 
     const response = await fetch(
       'https://api.groq.com/openai/v1/chat/completions',
@@ -426,9 +426,9 @@ app.post('/api/chat', async (req, res) => {
       }
     );
 
-    // --------------------------------------
+    // ======================================
     // API RESPONSE
-    // --------------------------------------
+    // ======================================
 
     const data = await response.json();
 
@@ -465,21 +465,23 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    // --------------------------------------
+    // ======================================
     // EXTRACT ANSWER
-    // --------------------------------------
+    // ======================================
 
     const answer = data.choices?.[0]?.message?.content;
 
     if (typeof answer !== 'string' || !answer.trim()) {
+      console.error('Empty AI response:', JSON.stringify(data));
+
       return res.status(502).json({
         error: 'AI returned an empty response. Please try again.'
       });
     }
 
-    // --------------------------------------
+    // ======================================
     // SUCCESS
-    // --------------------------------------
+    // ======================================
 
     return res.json({
       answer: answer.trim(),
@@ -511,4 +513,3 @@ app.post('/api/chat', async (req, res) => {
 // ==========================================
 
 module.exports = app;
-  
