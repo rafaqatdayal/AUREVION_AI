@@ -1,11 +1,26 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="UTF-8">
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+  >
+
+  <meta
+    name="theme-color"
+    content="#060e1a"
+  >
+
+  <meta
+    name="description"
+    content="Aurevion AI - Your intelligent AI assistant for learning, creativity, coding and knowledge."
+  >
 
   <title>Aurevion AI</title>
 
+  <link rel="icon" href="/logo.png">
   <link rel="stylesheet" href="/style.css">
 </head>
 
@@ -16,85 +31,175 @@
     <aside class="side" id="sidebar">
 
       <div class="brand">
-        <img src="/logo.png" alt="Aurevion AI Logo">
+        <img
+          src="/logo.png"
+          alt="Aurevion AI Logo"
+        >
+
         <span>Aurevion AI</span>
       </div>
 
-      <button id="newChat" class="primary">
-        ＋ New chat
+      <button
+        id="newChat"
+        class="primary"
+        type="button"
+      >
+        ＋ New Chat
       </button>
+           <!-- MAIN NAVIGATION -->
 
       <nav class="nav-list">
 
-        <button class="nav active" data-view="chat">
+        <button
+          class="nav active"
+          data-view="chat"
+          type="button"
+        >
           ✦ AI Chat
         </button>
 
-        <button class="nav" data-view="tools">
+        <button
+          class="nav"
+          data-view="tools"
+          type="button"
+        >
           ▦ AI Tools
         </button>
 
-        <button class="nav" data-view="quran">
+        <button
+          class="nav"
+          data-view="quran"
+          type="button"
+        >
           ◈ Islamic Knowledge
         </button>
 
-        <button class="nav" data-view="settings">
+        <button
+          class="nav"
+          data-view="settings"
+          type="button"
+        >
           ⚙ Settings
         </button>
 
-        <button class="nav" data-view="plans">
+        <button
+          class="nav"
+          data-view="plans"
+          type="button"
+        >
           ✧ Upgrade Plans
         </button>
 
-        <button class="nav" data-view="account">
+        <button
+          class="nav"
+          data-view="account"
+          type="button"
+        >
           ◉ Account
         </button>
 
-        <button class="nav" data-view="about">
+        <button
+          class="nav"
+          data-view="about"
+          type="button"
+        >
           ℹ About Aurevion
         </button>
 
-        <button class="nav" data-view="admin">
+        <button
+          class="nav"
+          data-view="admin"
+          type="button"
+        >
           ⚙ Owner Settings
         </button>
 
       </nav>
 
+      <!-- SIDEBAR FOOTER -->
+
       <div class="sidebottom">
-        <small>Fast · Intelligent · Versatile</small>
+        <small>
+          Fast · Intelligent · Versatile
+        </small>
       </div>
 
     </aside>
+        <!-- MAIN APPLICATION AREA -->
 
     <main class="main">
 
+      <!-- TOP HEADER -->
+
       <header class="topbar">
 
-        <button id="menu" class="mobile-only" aria-label="Open menu">
+        <button
+          id="menu"
+          class="mobile-only"
+          type="button"
+          aria-label="Open menu"
+        >
           ☰
         </button>
 
-        <h2 id="heading">Aurevion AI</h2>
+        <h2 id="heading">
+          Aurevion AI
+        </h2>
 
-        <select id="mode" aria-label="AI response mode">
+        <!-- RESPONSE MODE -->
 
-          <option value="quick">Quick answer</option>
+        <select
+          id="mode"
+          aria-label="AI response mode"
+        >
 
-          <option value="detailed">Detailed answer</option>
+          <option value="quick">
+            Quick Answer
+          </option>
 
-          <option value="step">Step-by-step</option>
+          <option value="detailed">
+            Detailed Answer
+          </option>
+
+          <option value="step">
+            Step-by-Step
+          </option>
 
         </select>
 
       </header>
 
-      <section id="view" class="view"></section>
+      <!-- APPLICATION VIEW -->
 
-    </main>
+      <section
+        id="view"
+        class="view"
+      >
+
+        <div class="page-content">
+
+          <div class="empty-state">
+
+            <h2>
+              Welcome to Aurevion AI
+            </h2>
+
+            <p>
+              Your intelligent AI assistant.
+            </p>
+
+          </div>
+
+        </div>
+
+      </section>
+          </main>
 
   </div>
 
-  <script src="/app.js"></script>
+  <!-- AUREVION AI APPLICATION SCRIPT -->
+
+  <script src="/app.js" defer></script>
 
 </body>
-</html>
+          </html>
