@@ -486,7 +486,6 @@ if (typeof answer !== 'string' || !answer.trim()) {
       ? {
           role: choice.message.role,
           content_type: typeof choice.message.content,
-          content: choice.message.content
         }
       : null
   });
