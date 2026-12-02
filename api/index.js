@@ -394,6 +394,7 @@ app.post('/api/chat', async (req, res) => {
       ? visionModel
       : normalModel;
 
+    
     // ======================================
     // GROQ API REQUEST
     // ======================================
@@ -410,20 +411,23 @@ app.post('/api/chat', async (req, res) => {
         },
 
         body: JSON.stringify({
-  model: selectedModel,
+          model: selectedModel,
 
-  messages: [
-    {
-      role: 'system',
-      content: systemPrompt
-    },
-    ...finalConversation
-  ],
+          messages: [
+            {
+              role: 'system',
+              content: systemPrompt
+            },
+            ...finalConversation
+          ],
 
-  temperature: 0.2,
-  max_completion_tokens: 4096,
-  include_reasoning: false
-})
+          temperature: 0.2,
+          max_completion_tokens: 4096,
+          include_reasoning: false
+        })
+      }
+    );
+
 
     // ======================================
     // API RESPONSE
