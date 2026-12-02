@@ -421,7 +421,8 @@ app.post('/api/chat', async (req, res) => {
           ],
 
           temperature: 0.2,
-          max_tokens: 2048
+max_completion_tokens: 4096,
+include_reasoning: false
         })
       }
     );
