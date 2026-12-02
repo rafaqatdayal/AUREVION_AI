@@ -760,12 +760,14 @@ async function requestAI(chat) {
       );
     }
 
-    const answer =
-      data.reply ||
-      data.response ||
-      data.message ||
-      data.content ||
-      data.choices?.[0]?.message?.content;
+    
+const answer =
+  data.answer ||
+  data.reply ||
+  data.response ||
+  data.message ||
+  data.content ||
+  data.choices?.[0]?.message?.content;
 
     if (!answer) {
       throw new Error("Empty AI response.");
