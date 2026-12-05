@@ -752,13 +752,27 @@ async function requestAI(chat) {
       })
     });
 
-    const data = await response.json();
+  
+const data = await response.json();
 
-    if (!response.ok) {
-      throw new Error(
-        data.error || data.message || "Server error"
-      );
-    }
+if (response.status === 429) {
+  notify(
+    data.message ||
+    "Aurevion AI usage limit reached. Please try again later."
+  );
+
+  const loading = container?.querySelector(".loading-message");
+  if (loading) loading.remove();
+
+  return;
+}
+
+if (!response.ok) {
+  throw new Error(
+    data.message || data.error || "Server error"
+  );
+}
+
 
     
 const answer =
