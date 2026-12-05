@@ -396,37 +396,62 @@ app.post('/api/chat', async (req, res) => {
 
     
     // ======================================
-    // GROQ API REQUEST
-    // ======================================
+// API RESPONSE HANDLING
+// ======================================
 
-    const response = await fetch(
-      'https://api.groq.com/openai/v1/chat/completions',
-      {
-        method: 'POST',
-        signal: controller.signal,
+const data = await response.json().catch(() => ({}));
 
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
+if (!response.ok) {
+  const apiError =
+    typeof data.error === "string"
+      ? data.error
+      : data.error?.message || "";
 
-        body: JSON.stringify({
-          model: selectedModel,
+  // GROQ RATE / USAGE LIMIT
+  if (
+    response.status === 429 ||
+    apiError.toLowerCase().includes("rate limit") ||
+    apiError.toLowerCase().includes("tpm")
+  ) {
+    const retryAfter = response.headers.get("retry-after");
 
-          messages: [
-            {
-              role: 'system',
-              content: systemPrompt
-            },
-            ...finalConversation
-          ],
+    console.warn("Groq usage limit reached:", {
+      model: selectedModel,
+      retryAfter,
+      details: apiError
+    });
 
-          temperature: 0.2,
-          max_completion_tokens: 4096,
-          include_reasoning: false
-        })
-      }
-    );
+    return res.status(429).json({
+      error: "usage_limit",
+      message:
+        "Aurevion AI has temporarily reached its usage limit. Please wait and try again.",
+      retryAfter: retryAfter || null
+    });
+  }
+
+  // VISION / IMAGE ERROR
+  if (
+    images.length > 0 &&
+    (
+      response.status === 400 ||
+      apiError.toLowerCase().includes("vision") ||
+      apiError.toLowerCase().includes("image")
+    )
+  ) {
+    return res.status(400).json({
+      error:
+        "The selected vision model may not support this image request. Check your AI_VISION_MODEL setting in Vercel."
+    });
+  }
+
+  // OTHER GROQ ERRORS
+  console.error("Groq API error:", response.status, apiError);
+
+  return res.status(502).json({
+    error:
+      "The AI provider could not complete the request. Please try again."
+  });
+}
 
 
     // ======================================
