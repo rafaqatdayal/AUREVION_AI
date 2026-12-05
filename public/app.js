@@ -753,7 +753,17 @@ async function requestAI(chat) {
     });
 
   
-const data = await response.json();
+const rawResponse = await response.text();
+
+let data = {};
+
+try {
+  data = rawResponse ? JSON.parse(rawResponse) : {};
+} catch {
+  data = {
+    message: rawResponse || "Server returned an empty response."
+  };
+}
 
 if (response.status === 429) {
   notify(
