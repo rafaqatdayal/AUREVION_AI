@@ -1,3 +1,4 @@
+
 const express = require('express');
 const path = require('path');
 
@@ -205,9 +206,8 @@ function getModeInstruction(mode) {
   }
 }
 
-// PART 2 WILL CONTINUE BELOW
 // ==========================================
-// AUREVION AI CHAT API - VALIDATION
+// AUREVION AI CHAT API
 // ==========================================
 
 app.post('/api/chat', async (req, res) => {
@@ -218,9 +218,7 @@ app.post('/api/chat', async (req, res) => {
   }, 55000);
 
   try {
-    // --------------------------------------
     // API CONFIGURATION
-    // --------------------------------------
 
     const apiKey = process.env.AI_API_KEY;
 
@@ -237,9 +235,7 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    // --------------------------------------
     // REQUEST DATA
-    // --------------------------------------
 
     const body = req.body || {};
 
@@ -256,9 +252,7 @@ app.post('/api/chat', async (req, res) => {
         ? body.language.slice(0, 40)
         : '';
 
-    // --------------------------------------
     // VALIDATE MESSAGES
-    // --------------------------------------
 
     const validMessages = messages
       .filter(message =>
@@ -279,9 +273,7 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    // --------------------------------------
     // IMAGE VALIDATION
-    // --------------------------------------
 
     const suppliedImages = Array.isArray(body.images)
       ? body.images
@@ -301,9 +293,7 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    // --------------------------------------
     // BUILD CONVERSATION HISTORY
-    // --------------------------------------
 
     const MAX_HISTORY_CHARS = 10000;
 
@@ -327,9 +317,7 @@ app.post('/api/chat', async (req, res) => {
       usedChars += content.length;
     }
 
-    // --------------------------------------
     // LANGUAGE AND MODE
-    // --------------------------------------
 
     const languageInstruction = language
       ? `Preferred response language: ${language}. Follow this preference unless the user requests another language.`
@@ -341,9 +329,7 @@ app.post('/api/chat', async (req, res) => {
       languageInstruction
     ].join('\n\n');
 
-    // --------------------------------------
     // IMAGE SUPPORT
-    // --------------------------------------
 
     const finalConversation = conversation.map(message => ({
       role: message.role,
@@ -385,43 +371,25 @@ app.post('/api/chat', async (req, res) => {
       };
     }
 
-    // PART 3 WILL CONTINUE BELOW
-      // ======================================
-    // SELECT AI MODEL
-    // ======================================
+    // SELECT AI MODEL (ONLY ONCE)
 
     const selectedModel = images.length > 0
       ? visionModel
       : normalModel;
 
-    
-    
-    // ======================================
-    // SELECT AI MODEL
-    // ======================================
-
-    const selectedModel = images.length > 0
-      ? visionModel
-      : normalModel;
-
-    // ======================================
     // GROQ API REQUEST
-    // ======================================
 
     const response = await fetch(
       'https://api.groq.com/openai/v1/chat/completions',
       {
         method: 'POST',
         signal: controller.signal,
-
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${apiKey}`
         },
-
         body: JSON.stringify({
           model: selectedModel,
-
           messages: [
             {
               role: 'system',
@@ -429,7 +397,6 @@ app.post('/api/chat', async (req, res) => {
             },
             ...finalConversation
           ],
-
           temperature: 0.2,
           max_completion_tokens: 4096,
           include_reasoning: false
@@ -437,9 +404,7 @@ app.post('/api/chat', async (req, res) => {
       }
     );
 
-    // ======================================
     // API RESPONSE HANDLING
-    // ======================================
 
     const data = await response.json().catch(() => ({}));
 
@@ -487,41 +452,35 @@ app.post('/api/chat', async (req, res) => {
       return res.status(502).json({
         error: 'The AI provider could not complete the request. Please try again.'
       });
-}
-      
-    
+    }
 
-    // ==========================================
-// EXTRACT ANSWER - DEBUG
-// ==========================================
+    // EXTRACT ANSWER
 
-const choice = data.choices?.[0];
-const answer = choice?.message?.content;
+    const choice = data.choices?.[0];
+    const answer = choice?.message?.content;
 
-if (typeof answer !== 'string' || !answer.trim()) {
-  console.error('AI response diagnostic:', {
-    model: selectedModel,
-    finish_reason: choice?.finish_reason,
-    response_id: data.id,
-    has_choices: Array.isArray(data.choices),
-    choice_count: data.choices?.length,
-    message: choice?.message
-      ? {
-          role: choice.message.role,
-          content_type: typeof choice.message.content,
-        }
-      : null
-  });
+    if (typeof answer !== 'string' || !answer.trim()) {
+      console.error('AI response diagnostic:', {
+        model: selectedModel,
+        finish_reason: choice?.finish_reason,
+        response_id: data.id,
+        has_choices: Array.isArray(data.choices),
+        choice_count: data.choices?.length,
+        message: choice?.message
+          ? {
+              role: choice.message.role,
+              content_type: typeof choice.message.content
+            }
+          : null
+      });
 
-  return res.status(502).json({
-    error: 'AI returned an empty response.',
-    finish_reason: choice?.finish_reason || 'unknown'
-  });
-}
+      return res.status(502).json({
+        error: 'AI returned an empty response.',
+        finish_reason: choice?.finish_reason || 'unknown'
+      });
+    }
 
-    // ======================================
     // SUCCESS
-    // ======================================
 
     return res.json({
       answer: answer.trim(),
@@ -553,3 +512,4 @@ if (typeof answer !== 'string' || !answer.trim()) {
 // ==========================================
 
 module.exports = app;
+        
