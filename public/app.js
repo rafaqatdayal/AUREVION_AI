@@ -1906,4 +1906,82 @@ home();
 // =============================================
 // END AUREVION AI
 // =============================================
-                          
+// =============================================
+// SAFE AUTH USER & TOP SIGN IN BUTTON
+// =============================================
+
+function getSafeAuthUser() {
+  try {
+    if (typeof authUser !== "undefined" && authUser && typeof authUser === "object") {
+      return authUser;
+    }
+  } catch (e) {
+    // TDZ safe fallback
+  }
+  if (typeof window !== "undefined" && window.__aurevionAuthUser) {
+    return window.__aurevionAuthUser;
+  }
+  return { signedIn: false, name: "", email: "", provider: "guest" };
+}
+
+function ensureTopSignInButton() {
+  const host =
+    document.querySelector("header") ||
+    document.querySelector(".topbar") ||
+    document.querySelector(".top-bar") ||
+    document.querySelector(".app-header") ||
+    document.querySelector(".main-header") ||
+    document.body;
+
+  if (!host) return;
+
+  let btn = document.getElementById("aurevionTopSignInBtn");
+  if (!btn) {
+    btn = document.createElement("button");
+    btn.id = "aurevionTopSignInBtn";
+    btn.type = "button";
+    btn.style.position = "fixed";
+    btn.style.top = "12px";
+    btn.style.right = "14px";
+    btn.style.zIndex = "9999";
+    btn.style.padding = "7px 14px";
+    btn.style.borderRadius = "8px";
+    btn.style.border = "1px solid rgba(255,255,255,0.2)";
+    btn.style.background = "#2563eb";
+    btn.style.color = "#ffffff";
+    btn.style.fontWeight = "600";
+    btn.style.fontSize = "13px";
+    btn.style.cursor = "pointer";
+    btn.style.boxShadow = "0 4px 12px rgba(0,0,0,0.25)";
+    document.body.appendChild(btn);
+  }
+
+  const currentUser = getSafeAuthUser();
+  const isSignedIn = Boolean(currentUser?.signedIn);
+  const lang = typeof getActiveLanguage === "function"
+    ? getActiveLanguage()
+    : (typeof settings !== "undefined" && settings?.language ? settings.language : "English");
+
+  if (isSignedIn) {
+    btn.textContent = currentUser.name || currentUser.email || "Account";
+  } else if (lang === "Urdu") {
+    btn.textContent = "سائن ان";
+  } else if (lang === "Spanish") {
+    btn.textContent = "Iniciar sesión";
+  } else {
+    btn.textContent = "Sign In";
+  }
+
+  btn.onclick = () => {
+    if (typeof accountPage === "function") {
+      accountPage();
+    } else if (typeof showPage === "function") {
+      showPage("account");
+    }
+  };
+}
+
+ensureTopSignInButton();
+setTimeout(ensureTopSignInButton, 250);
+window.addEventListener("load", ensureTopSignInButton);
+    
