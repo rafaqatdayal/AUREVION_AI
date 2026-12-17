@@ -1538,15 +1538,70 @@ function applyTheme() {
   );
 }
 // =============================================
-// AUTH HELPERS (EMAIL + GOOGLE ACCOUNT)
+// AUTH & ACCOUNT SYSTEM (EMAIL + GOOGLE)
 // =============================================
 
+const AUTH_KEY = "aurevion_auth_v1";
+
+let authUser = {
+  signedIn: false,
+  name: "",
+  email: "",
+  provider: "guest"
+};
+
+function safeEscapeHTML(str) {
+  if (typeof escapeHTML === "function") {
+    return escapeHTML(str);
+  }
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeNotify(msg) {
+  if (typeof notify === "function") {
+    notify(msg);
+  } else if (typeof Notify === "function") {
+    Notify(msg);
+  } else {
+    console.log(msg);
+  }
+}
+
 function saveAuthUser() {
-  localStorage.setItem(AUTH_KEY, JSON.stringify(authUser));
+  try {
+    localStorage.setItem(AUTH_KEY, JSON.stringify(authUser));
+  } catch (err) {
+    console.warn("Could not save auth user:", err);
+  }
+}
+
+function loadAuthUser() {
+  try {
+    const raw = localStorage.getItem(AUTH_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      authUser = {
+        signedIn: Boolean(parsed.signedIn),
+        name: String(parsed.name || ""),
+        email: String(parsed.email || ""),
+        provider: String(parsed.provider || "guest")
+      };
+    }
+  } catch (err) {
+    console.warn("Could not load auth user:", err);
+  }
 }
 
 function getAuthText(key) {
-  const lang = typeof getActiveLanguage === "function" ? getActiveLanguage() : "English";
+  const lang = typeof getActiveLanguage === "function"
+    ? getActiveLanguage()
+    : (typeof settings !== "undefined" && settings?.language ? settings.language : "English");
 
   const dict = {
     English: {
@@ -1602,7 +1657,7 @@ function getAuthText(key) {
 function completeAccountLogin({ email, name, provider }) {
   const cleanEmail = String(email || "").trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes("@")) {
-    notify(getAuthText("invalidEmail"));
+    safeNotify(getAuthText("invalidEmail"));
     return false;
   }
 
@@ -1621,7 +1676,7 @@ function completeAccountLogin({ email, name, provider }) {
     loadUsageForCurrentUser();
   }
 
-  notify(getAuthText("signedInNotice"));
+  safeNotify(getAuthText("signedInNotice"));
   accountPage();
   return true;
 }
@@ -1639,7 +1694,7 @@ function signOutAccount() {
     loadUsageForCurrentUser();
   }
 
-  notify(getAuthText("signedOutNotice"));
+  safeNotify(getAuthText("signedOutNotice"));
   accountPage();
 }
 
@@ -1648,24 +1703,31 @@ function signOutAccount() {
 // =============================================
 
 function accountPage() {
-  if (heading) heading.textContent = getAuthText("accountTitle");
-  if (typeof syncDailyUsage === "function") syncDailyUsage();
+  loadAuthUser();
+  if (typeof heading !== "undefined" && heading) {
+    heading.textContent = getAuthText("accountTitle");
+  }
+  if (typeof syncDailyUsage === "function") {
+    syncDailyUsage();
+  }
 
   const isPro = typeof isProUser === "function" ? isProUser() : false;
-  const usedCount = Number(usageData?.count) || 0;
+  const usedCount = typeof usageData !== "undefined" ? (Number(usageData?.count) || 0) : 0;
   const limitCount = typeof FREE_DAILY_LIMIT !== "undefined" ? FREE_DAILY_LIMIT : 5;
   const planText = isPro ? "Pro (Unlimited)" : `Free (${limitCount}/day)`;
   const usageText = isPro ? `${usedCount} today (Unlimited)` : `${usedCount} / ${limitCount}`;
+
+  if (typeof view === "undefined" || !view) return;
 
   if (authUser?.signedIn) {
     view.innerHTML = `
       <div class="page-content">
         <div class="account-card">
-          <h3>${escapeHTML(authUser.name)}</h3>
-          <p><strong>${getAuthText("signedInAs")}:</strong> ${escapeHTML(authUser.email)}</p>
-          <p><strong>Provider:</strong> ${escapeHTML(String(authUser.provider || "email").toUpperCase())}</p>
-          <p><strong>${getAuthText("planLabel")}:</strong> ${escapeHTML(planText)}</p>
-          <p><strong>${getAuthText("usageLabel")}:</strong> ${escapeHTML(usageText)}</p>
+          <h3>${safeEscapeHTML(authUser.name)}</h3>
+          <p><strong>${getAuthText("signedInAs")}:</strong> ${safeEscapeHTML(authUser.email)}</p>
+          <p><strong>Provider:</strong> ${safeEscapeHTML(String(authUser.provider || "email").toUpperCase())}</p>
+          <p><strong>${getAuthText("planLabel")}:</strong> ${safeEscapeHTML(planText)}</p>
+          <p><strong>${getAuthText("usageLabel")}:</strong> ${safeEscapeHTML(usageText)}</p>
           <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
             <button id="signOutBtn" class="btn secondary-btn">${getAuthText("signOutBtn")}</button>
             <button id="goPlansFromAccountBtn" class="btn primary-btn">Plans / Upgrade</button>
@@ -1674,8 +1736,15 @@ function accountPage() {
       </div>
     `;
 
-    document.getElementById("signOutBtn").onclick = () => signOutAccount();
-    document.getElementById("goPlansFromAccountBtn").onclick = () => showPage("plans");
+    const signOutEl = document.getElementById("signOutBtn");
+    if (signOutEl) signOutEl.onclick = () => signOutAccount();
+
+    const plansBtnEl = document.getElementById("goPlansFromAccountBtn");
+    if (plansBtnEl) {
+      plansBtnEl.onclick = () => {
+        if (typeof showPage === "function") showPage("plans");
+      };
+    }
     return;
   }
 
@@ -1683,8 +1752,8 @@ function accountPage() {
     <div class="page-content">
       <div class="account-card">
         <p><strong>Status:</strong> ${getAuthText("guestStatus")}</p>
-        <p><strong>${getAuthText("planLabel")}:</strong> ${escapeHTML(planText)}</p>
-        <p><strong>${getAuthText("usageLabel")}:</strong> ${escapeHTML(usageText)}</p>
+        <p><strong>${getAuthText("planLabel")}:</strong> ${safeEscapeHTML(planText)}</p>
+        <p><strong>${getAuthText("usageLabel")}:</strong> ${safeEscapeHTML(usageText)}</p>
 
         <hr>
 
@@ -1694,13 +1763,13 @@ function accountPage() {
             id="authNameInput"
             type="text"
             placeholder="${getAuthText("nameLabel")}"
-            value="${escapeHTML(authUser?.name || "")}"
+            value="${safeEscapeHTML(authUser?.name || "")}"
           />
           <input
             id="authEmailInput"
             type="email"
             placeholder="${getAuthText("emailLabel")}"
-            value="${escapeHTML(authUser?.email || "")}"
+            value="${safeEscapeHTML(authUser?.email || "")}"
           />
           <button id="emailLoginBtn" class="btn primary-btn">${getAuthText("emailBtn")}</button>
         </div>
@@ -1713,7 +1782,7 @@ function accountPage() {
             id="googleEmailInput"
             type="email"
             placeholder="Google Gmail (example@gmail.com)"
-            value="${escapeHTML(authUser?.provider === "google" ? authUser.email : "")}"
+            value="${safeEscapeHTML(authUser?.provider === "google" ? authUser.email : "")}"
           />
           <button id="googleLoginBtn" class="btn secondary-btn">${getAuthText("googleBtn")}</button>
         </div>
@@ -1721,33 +1790,48 @@ function accountPage() {
     </div>
   `;
 
-  document.getElementById("emailLoginBtn").onclick = () => {
-    const nameVal = document.getElementById("authNameInput")?.value || "";
-    const emailVal = document.getElementById("authEmailInput")?.value || "";
-    completeAccountLogin({ name: nameVal, email: emailVal, provider: "email" });
-  };
+  const emailBtn = document.getElementById("emailLoginBtn");
+  if (emailBtn) {
+    emailBtn.onclick = () => {
+      const nameVal = document.getElementById("authNameInput")?.value || "";
+      const emailVal = document.getElementById("authEmailInput")?.value || "";
+      completeAccountLogin({ name: nameVal, email: emailVal, provider: "email" });
+    };
+  }
 
-  document.getElementById("googleLoginBtn").onclick = () => {
-    const gEmailVal = document.getElementById("googleEmailInput")?.value || "";
-    const nameVal = document.getElementById("authNameInput")?.value || "";
-    completeAccountLogin({ name: nameVal, email: gEmailVal, provider: "google" });
-  };
+  const googleBtn = document.getElementById("googleLoginBtn");
+  if (googleBtn) {
+    googleBtn.onclick = () => {
+      const gEmailVal = document.getElementById("googleEmailInput")?.value || "";
+      const nameVal = document.getElementById("authNameInput")?.value || "";
+      completeAccountLogin({ name: nameVal, email: gEmailVal, provider: "google" });
+    };
+  }
 }
 
 // =============================================
 // HOOK SHOWPAGE FOR ACCOUNT
 // =============================================
 
-if (typeof showPage === "function") {
-  const _originalShowPage = showPage;
-  showPage = function(page) {
-    if (page === "account") {
-      accountPage();
-      return;
-    }
-    return _originalShowPage(page);
-  };
+function attachAccountShowPageHook() {
+  if (typeof showPage === "function" && !showPage._aurevionAccountHooked) {
+    const _originalShowPage = showPage;
+    const hookedShowPage = function(page) {
+      if (page === "account") {
+        accountPage();
+        return;
+      }
+      return _originalShowPage.apply(this, arguments);
+    };
+    hookedShowPage._aurevionAccountHooked = true;
+    showPage = hookedShowPage;
+  }
 }
+
+loadAuthUser();
+attachAccountShowPageHook();
+setTimeout(attachAccountShowPageHook, 150);
+  
 
 // =============================================
 // INITIALIZATION
