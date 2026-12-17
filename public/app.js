@@ -1522,6 +1522,217 @@ function applyTheme() {
     settings.theme === "dark"
   );
 }
+// =============================================
+// AUTH HELPERS (EMAIL + GOOGLE ACCOUNT)
+// =============================================
+
+function saveAuthUser() {
+  localStorage.setItem(AUTH_KEY, JSON.stringify(authUser));
+}
+
+function getAuthText(key) {
+  const lang = typeof getActiveLanguage === "function" ? getActiveLanguage() : "English";
+
+  const dict = {
+    English: {
+      accountTitle: "Account & Sign In",
+      signedInAs: "Signed in",
+      guestStatus: "Guest Mode (Local Device)",
+      emailLabel: "Email Address",
+      nameLabel: "Display Name (Optional)",
+      emailBtn: "Continue with Email",
+      googleBtn: "Continue with Google",
+      signOutBtn: "Sign Out",
+      usageLabel: "Daily Messages Used",
+      planLabel: "Current Plan",
+      invalidEmail: "Please enter a valid email address.",
+      signedInNotice: "Signed in successfully.",
+      signedOutNotice: "Signed out to Guest mode."
+    },
+    Urdu: {
+      accountTitle: "اکاؤنٹ اور سائن ان",
+      signedInAs: "سائن ان شدہ",
+      guestStatus: "گیسٹ موڈ (مقامی ڈیوائس)",
+      emailLabel: "ای میل ایڈریس",
+      nameLabel: "نام (اختیاری)",
+      emailBtn: "ای میل کے ساتھ جاری رکھیں",
+      googleBtn: "گوگل اکاؤنٹ سے سائن ان کریں",
+      signOutBtn: "سائن آؤٹ",
+      usageLabel: "آج استعمال شدہ پیغامات",
+      planLabel: "موجودہ پلان",
+      invalidEmail: "براہِ کرم درست ای میل ایڈریس درج کریں۔",
+      signedInNotice: "کامیابی سے سائن ان ہو گیا۔",
+      signedOutNotice: "گیسٹ موڈ میں سائن آؤٹ ہو گیا۔"
+    },
+    Spanish: {
+      accountTitle: "Cuenta e Inicio de Sesión",
+      signedInAs: "Sesión iniciada",
+      guestStatus: "Modo Invitado (Dispositivo Local)",
+      emailLabel: "Correo Electrónico",
+      nameLabel: "Nombre (Opcional)",
+      emailBtn: "Continuar con Correo",
+      googleBtn: "Continuar con Google",
+      signOutBtn: "Cerrar Sesión",
+      usageLabel: "Mensajes Usados Hoy",
+      planLabel: "Plan Actual",
+      invalidEmail: "Ingresa un correo electrónico válido.",
+      signedInNotice: "Sesión iniciada correctamente.",
+      signedOutNotice: "Cerraste sesión; ahora estás en modo invitado."
+    }
+  };
+
+  return dict[lang]?.[key] || dict.English[key] || "";
+}
+
+function completeAccountLogin({ email, name, provider }) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes("@")) {
+    notify(getAuthText("invalidEmail"));
+    return false;
+  }
+
+  const fallbackName = cleanEmail.split("@")[0].replace(/[._-]+/g, " ");
+  const cleanName = String(name || "").trim() || fallbackName || "Aurevion User";
+
+  authUser = {
+    signedIn: true,
+    name: cleanName,
+    email: cleanEmail,
+    provider: provider || "email"
+  };
+
+  saveAuthUser();
+  if (typeof loadUsageForCurrentUser === "function") {
+    loadUsageForCurrentUser();
+  }
+
+  notify(getAuthText("signedInNotice"));
+  accountPage();
+  return true;
+}
+
+function signOutAccount() {
+  authUser = {
+    signedIn: false,
+    name: "",
+    email: "",
+    provider: "guest"
+  };
+
+  saveAuthUser();
+  if (typeof loadUsageForCurrentUser === "function") {
+    loadUsageForCurrentUser();
+  }
+
+  notify(getAuthText("signedOutNotice"));
+  accountPage();
+}
+
+// =============================================
+// ACCOUNT PAGE (EMAIL + GOOGLE SIGN-IN)
+// =============================================
+
+function accountPage() {
+  if (heading) heading.textContent = getAuthText("accountTitle");
+  if (typeof syncDailyUsage === "function") syncDailyUsage();
+
+  const isPro = typeof isProUser === "function" ? isProUser() : false;
+  const usedCount = Number(usageData?.count) || 0;
+  const limitCount = typeof FREE_DAILY_LIMIT !== "undefined" ? FREE_DAILY_LIMIT : 5;
+  const planText = isPro ? "Pro (Unlimited)" : `Free (${limitCount}/day)`;
+  const usageText = isPro ? `${usedCount} today (Unlimited)` : `${usedCount} / ${limitCount}`;
+
+  if (authUser?.signedIn) {
+    view.innerHTML = `
+      <div class="page-content">
+        <div class="account-card">
+          <h3>${escapeHTML(authUser.name)}</h3>
+          <p><strong>${getAuthText("signedInAs")}:</strong> ${escapeHTML(authUser.email)}</p>
+          <p><strong>Provider:</strong> ${escapeHTML(String(authUser.provider || "email").toUpperCase())}</p>
+          <p><strong>${getAuthText("planLabel")}:</strong> ${escapeHTML(planText)}</p>
+          <p><strong>${getAuthText("usageLabel")}:</strong> ${escapeHTML(usageText)}</p>
+          <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
+            <button id="signOutBtn" class="btn secondary-btn">${getAuthText("signOutBtn")}</button>
+            <button id="goPlansFromAccountBtn" class="btn primary-btn">Plans / Upgrade</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("signOutBtn").onclick = () => signOutAccount();
+    document.getElementById("goPlansFromAccountBtn").onclick = () => showPage("plans");
+    return;
+  }
+
+  view.innerHTML = `
+    <div class="page-content">
+      <div class="account-card">
+        <p><strong>Status:</strong> ${getAuthText("guestStatus")}</p>
+        <p><strong>${getAuthText("planLabel")}:</strong> ${escapeHTML(planText)}</p>
+        <p><strong>${getAuthText("usageLabel")}:</strong> ${escapeHTML(usageText)}</p>
+
+        <hr>
+
+        <h4>${getAuthText("emailBtn")}</h4>
+        <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px;">
+          <input
+            id="authNameInput"
+            type="text"
+            placeholder="${getAuthText("nameLabel")}"
+            value="${escapeHTML(authUser?.name || "")}"
+          />
+          <input
+            id="authEmailInput"
+            type="email"
+            placeholder="${getAuthText("emailLabel")}"
+            value="${escapeHTML(authUser?.email || "")}"
+          />
+          <button id="emailLoginBtn" class="btn primary-btn">${getAuthText("emailBtn")}</button>
+        </div>
+
+        <hr>
+
+        <h4>Google Account</h4>
+        <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 8px;">
+          <input
+            id="googleEmailInput"
+            type="email"
+            placeholder="Google Gmail (example@gmail.com)"
+            value="${escapeHTML(authUser?.provider === "google" ? authUser.email : "")}"
+          />
+          <button id="googleLoginBtn" class="btn secondary-btn">${getAuthText("googleBtn")}</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("emailLoginBtn").onclick = () => {
+    const nameVal = document.getElementById("authNameInput")?.value || "";
+    const emailVal = document.getElementById("authEmailInput")?.value || "";
+    completeAccountLogin({ name: nameVal, email: emailVal, provider: "email" });
+  };
+
+  document.getElementById("googleLoginBtn").onclick = () => {
+    const gEmailVal = document.getElementById("googleEmailInput")?.value || "";
+    const nameVal = document.getElementById("authNameInput")?.value || "";
+    completeAccountLogin({ name: nameVal, email: gEmailVal, provider: "google" });
+  };
+}
+
+// =============================================
+// HOOK SHOWPAGE FOR ACCOUNT
+// =============================================
+
+if (typeof showPage === "function") {
+  const _originalShowPage = showPage;
+  showPage = function(page) {
+    if (page === "account") {
+      accountPage();
+      return;
+    }
+    return _originalShowPage(page);
+  };
+}
 
 // =============================================
 // INITIALIZATION
