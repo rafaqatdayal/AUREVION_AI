@@ -265,10 +265,6 @@ function notify(message) {
 }
 
 // =============================================
-// MARKDOWN
-// =============================================
-
-// =============================================
 // MARKDOWN & EQUATIONS
 // =============================================
 
@@ -279,11 +275,18 @@ function formatMathExpression(expr) {
     .replace(/\\\[|\\\]|\\\(|\\\)|\$\$/g, "")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/\\left(?=\s|\[|\(|\{|<|\|)/g, "")
+    .replace(/\\right(?=\s|\]|\)|\}|>|\|)/g, "")
+    .replace(/\\boxed\{([\s\S]*?)\}/g, "<span class=\"math-box\">$1</span>")
     .replace(/\\mathbf\{([^}]*)\}/g, "<strong>$1</strong>")
     .replace(/\\mathrm\{([^}]*)\}/g, "$1")
     .replace(/\\text\{([^}]*)\}/g, "$1")
     .replace(/\\vec\{([^}]*)\}/g, "<strong>$1</strong>")
     .replace(/\\hat\{([^}]*)\}/g, "$1")
+    .replace(/\\oint/g, "∮")
+    .replace(/\\int/g, "∫")
+    .replace(/\\partial/g, "∂")
+    .replace(/\\nabla/g, "∇")
     .replace(/\\cdot/g, " · ")
     .replace(/\\times/g, " × ")
     .replace(/\\pm/g, " ± ")
@@ -291,12 +294,14 @@ function formatMathExpression(expr) {
     .replace(/\\leq/g, " ≤ ")
     .replace(/\\geq/g, " ≥ ")
     .replace(/\\approx/g, " ≈ ")
+    .replace(/\\Rightarrow/g, " ⇒ ")
     .replace(/\\rightarrow|\\to/g, " → ")
     .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1 / $2)")
     .replace(/_\{([^}]*)\}/g, "<sub>$1</sub>")
     .replace(/\^\{([^}]*)\}/g, "<sup>$1</sup>")
     .replace(/_([A-Za-z0-9])/g, "<sub>$1</sub>")
     .replace(/\^([A-Za-z0-9])/g, "<sup>$1</sup>")
+    .replace(/;/g, "")
     .replace(/\\/g, "");
 
   return out.trim();
@@ -321,26 +326,22 @@ function renderMarkdown(text) {
     `<span class="math-inline">${formatMathExpression(math)}</span>`
   );
 
+  safe = safe.replace(/^---$/gm, "<hr>");
   safe = safe.replace(/`([^`]+)`/g, "<code>$1</code>");
-
   safe = safe.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
-
   safe = safe.replace(/\*(.*?)\*/g, "<em>$1</em>");
-
   safe = safe.replace(/^### (.*)$/gm, "<h3>$1</h3>");
-
   safe = safe.replace(/^## (.*)$/gm, "<h2>$1</h2>");
-
   safe = safe.replace(/^# (.*)$/gm, "<h1>$1</h1>");
-
   safe = safe.replace(/^\s*-\s+(.*)$/gm, "<li>$1</li>");
-
   safe = safe.replace(/(<li>.*<\/li>)/gs, "<ul>$1</ul>");
-
   safe = safe.replace(/\n/g, "<br>");
 
   return safe;
 }
+
+
+
 
 // =============================================
 // HISTORY
