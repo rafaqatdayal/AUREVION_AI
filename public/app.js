@@ -1832,6 +1832,65 @@ loadAuthUser();
 attachAccountShowPageHook();
 setTimeout(attachAccountShowPageHook, 150);
   
+// =============================================
+// MESSAGE TIMESTAMPS (WHEN SENT / ASKED)
+// =============================================
+
+function formatMessageTime(ts) {
+  const num = Number(ts);
+  if (!num) return "";
+  try {
+    return new Date(num).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  } catch {
+    return "";
+  }
+}
+
+function attachTimestampsToMessages(chat) {
+  const container = document.getElementById("messages");
+  if (!container) return;
+
+  const activeChat =
+    chat ||
+    (typeof getActiveChat === "function" ? getActiveChat() : null) ||
+    (typeof currentChat !== "undefined" ? currentChat : null);
+
+  if (!activeChat || !Array.isArray(activeChat.messages)) return;
+
+  const msgEls = container.querySelectorAll(".message:not(.loading-message)");
+  msgEls.forEach((el, idx) => {
+    const m = activeChat.messages[idx];
+    if (!m) return;
+
+    const existing = el.querySelector(".message-time");
+    if (existing) existing.remove();
+
+    const formatted = formatMessageTime(m.time || m.timestamp);
+    if (!formatted) return;
+
+    const timeBadge = document.createElement("div");
+    timeBadge.className = "message-time";
+    timeBadge.style.fontSize = "11px";
+    timeBadge.style.opacity = "0.7";
+    timeBadge.style.marginTop = "4px";
+    timeBadge.textContent = formatted;
+    el.appendChild(timeBadge);
+  });
+}
+
+if (typeof home === "function" && !home._aurevionTimestampHooked) {
+  const _origHomeForTime = home;
+  const hookedHomeForTime = function() {
+    const res = _origHomeForTime.apply(this, arguments);
+    setTimeout(() => attachTimestampsToMessages(), 0);
+    return res;
+  };
+  hookedHomeForTime._aurevionTimestampHooked = true;
+  home = hookedHomeForTime;
+}
 
 // =============================================
 // INITIALIZATION
