@@ -268,11 +268,57 @@ function notify(message) {
 // MARKDOWN
 // =============================================
 
+// =============================================
+// MARKDOWN & EQUATIONS
+// =============================================
+
+function formatMathExpression(expr) {
+  let out = String(expr || "");
+
+  out = out
+    .replace(/\\\[|\\\]|\\\(|\\\)|\$\$/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\\mathbf\{([^}]*)\}/g, "<strong>$1</strong>")
+    .replace(/\\mathrm\{([^}]*)\}/g, "$1")
+    .replace(/\\text\{([^}]*)\}/g, "$1")
+    .replace(/\\vec\{([^}]*)\}/g, "<strong>$1</strong>")
+    .replace(/\\hat\{([^}]*)\}/g, "$1")
+    .replace(/\\cdot/g, " · ")
+    .replace(/\\times/g, " × ")
+    .replace(/\\pm/g, " ± ")
+    .replace(/\\neq/g, " ≠ ")
+    .replace(/\\leq/g, " ≤ ")
+    .replace(/\\geq/g, " ≥ ")
+    .replace(/\\approx/g, " ≈ ")
+    .replace(/\\rightarrow|\\to/g, " → ")
+    .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1 / $2)")
+    .replace(/_\{([^}]*)\}/g, "<sub>$1</sub>")
+    .replace(/\^\{([^}]*)\}/g, "<sup>$1</sup>")
+    .replace(/_([A-Za-z0-9])/g, "<sub>$1</sub>")
+    .replace(/\^([A-Za-z0-9])/g, "<sup>$1</sup>")
+    .replace(/\\/g, "");
+
+  return out.trim();
+}
+
 function renderMarkdown(text) {
   let safe = escapeHTML(text);
 
   safe = safe.replace(/```([\s\S]*?)```/g, (_, code) =>
     `<pre><code>${code}</code></pre>`
+  );
+
+  safe = safe.replace(/\$\$([\s\S]*?)\$\$/g, (_, math) =>
+    `<div class="math-block">${formatMathExpression(math)}</div>`
+  );
+
+  safe = safe.replace(/\\\[([\s\S]*?)\\\]/g, (_, math) =>
+    `<div class="math-block">${formatMathExpression(math)}</div>`
+  );
+
+  safe = safe.replace(/\\\(([\s\S]*?)\\\)/g, (_, math) =>
+    `<span class="math-inline">${formatMathExpression(math)}</span>`
   );
 
   safe = safe.replace(/`([^`]+)`/g, "<code>$1</code>");
@@ -295,6 +341,7 @@ function renderMarkdown(text) {
 
   return safe;
 }
+
 // =============================================
 // HISTORY
 // =============================================
