@@ -922,11 +922,18 @@ async function sendMessage() {
 }
 
 // =============================================
-// AI REQUEST
+// REQUEST AI (CHAT & IMAGE SOLVE)
 // =============================================
 
 async function requestAI(chat) {
   const container = document.getElementById("messages");
+
+  syncDailyUsage();
+
+  if (typeof getRemainingFreeMessages === "function" && getRemainingFreeMessages() <= 0) {
+    openUpgradePrompt();
+    return;
+  }
 
   if (container) {
     container.innerHTML += `
@@ -939,27 +946,36 @@ async function requestAI(chat) {
     `;
   }
 
-  const payloadMessages = chat.messages.map(message => ({
-    role: message.role,
-    content: message.content,
-    images: message.images || []
-  }));
+  const payloadMessages = (chat.messages || []).map(message => {
+    const imgs = Array.isArray(message.images) ? message.images : [];
+    const hasImages = imgs.length > 0;
+    const rawText = String(message.content || "").trim();
 
-  syncDailyUsage();
+    let finalContent = rawText;
+    if (message.role === "user" && hasImages) {
+      const solveInstruction =
+        "Identify everything shown in the image(s) and solve any question, equation, diagram, or problem completely step by step with clear final answers.";
+      finalContent = rawText ? `${rawText}\n\n${solveInstruction}` : solveInstruction;
+    }
+
+    return {
+      role: message.role,
+      content: finalContent,
+      images: imgs
+    };
+  });
 
   try {
     const response = await fetch("/api/chat", {
       method: "POST",
-
       headers: {
         "Content-Type": "application/json"
       },
-
       body: JSON.stringify({
         messages: payloadMessages,
         mode: modeSelect?.value || "quick",
-        language: settings.language,
-        usedToday: isProUser() ? 0 : usageData.count,
+        language: settings?.language || "English",
+        usedToday: isProUser() ? 0 : (Number(usageData?.count) || 0),
         accessCode: isProUser() ? proState.code : ""
       })
     });
@@ -967,7 +983,6 @@ async function requestAI(chat) {
     const rawResponse = await response.text();
 
     let data = {};
-
     try {
       data = rawResponse ? JSON.parse(rawResponse) : {};
     } catch {
@@ -1028,13 +1043,10 @@ async function requestAI(chat) {
     chat.updated = Date.now();
 
     saveChats();
-
     home();
-
   } catch (error) {
     if (container) {
       const loading = container.querySelector(".loading-message");
-
       if (loading) loading.remove();
     }
 
@@ -1047,10 +1059,13 @@ async function requestAI(chat) {
     });
 
     saveChats();
-
     home();
   }
-}
+                                               }
+      
+  
+
+    
 
 // =============================================
 // REGENERATE
