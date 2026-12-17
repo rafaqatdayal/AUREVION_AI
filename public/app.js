@@ -40,7 +40,7 @@ let speech = null;
 let isSending = false;
 
 // =============================================
-// PLAN & DAILY LIMIT HELPERS
+// PLAN & DAILY LIMIT HELPERS (5 FREE / MULTI-LANG)
 // =============================================
 
 function getTodayKey() {
@@ -49,6 +49,13 @@ function getTodayKey() {
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function getActiveLanguage() {
+  const lang = String(settings?.language || "English").toLowerCase();
+  if (lang.includes("urdu") || lang.includes("اردو")) return "Urdu";
+  if (lang.includes("spanish") || lang.includes("español") || lang.includes("espanol")) return "Spanish";
+  return "English";
 }
 
 function getUsageStorageKey() {
@@ -118,14 +125,24 @@ function incrementDailyUsage() {
   saveUsage();
 }
 
-function openUpgradePrompt(customMessage) {
-  const msg =
-    customMessage ||
-    `Aaj ki ${FREE_DAILY_LIMIT} free messages ki limit poori ho gayi hai. Unlimited chat ke liye Rs. ${PRO_PRICE_RS} Pro Plan upgrade karein.`;
+function getLimitReachedMessage() {
+  const lang = getActiveLanguage();
+  if (lang === "Urdu") {
+    return `آج کے ${FREE_DAILY_LIMIT} مفت پیغامات پورے ہو گئے ہیں۔ لامحدود چیٹ کے لیے Rs. ${PRO_PRICE_RS} پرو پلان اپ گریڈ کریں۔`;
+  }
+  if (lang === "Spanish") {
+    return `Has alcanzado tu límite de ${FREE_DAILY_LIMIT} mensajes gratis de hoy. Mejora al Plan Pro por Rs. ${PRO_PRICE_RS} para chatear sin límite.`;
+  }
+  return `You have reached today's ${FREE_DAILY_LIMIT} free messages limit. Upgrade to the Rs. ${PRO_PRICE_RS} Pro Plan for unlimited chat.`;
+}
 
+function openUpgradePrompt(customMessage) {
+  const msg = customMessage || getLimitReachedMessage();
   notify(msg);
   showPage("plans");
 }
+
+
 
 
 // =============================================
