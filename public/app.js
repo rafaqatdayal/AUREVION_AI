@@ -8,6 +8,13 @@ const modeSelect = document.getElementById("mode");
 
 const STORAGE_KEY = "aurevion_chats_v2";
 const SETTINGS_KEY = "aurevion_settings_v2";
+const USAGE_KEY = "aurevion_usage_v1";
+const PRO_KEY = "aurevion_pro_v1";
+
+const FREE_DAILY_LIMIT = 15;
+const PRO_PRICE_RS = 499;
+const PAYMENT_INSTRUCTIONS =
+  "Send Rs. 499 via Easypaisa / JazzCash / Bank and message owner Rafaqat Daniyal for your Pro Access Code.";
 
 let chats = [];
 let settings = {
@@ -16,10 +23,75 @@ let settings = {
   sound: true
 };
 
+let usageData = {
+  date: getTodayKey(),
+  count: 0
+};
+
+let proState = {
+  active: false,
+  code: "",
+  plan: "Free"
+};
+
 let currentChatId = null;
 let selectedImages = [];
 let speech = null;
 let isSending = false;
+
+// =============================================
+// PLAN & DAILY LIMIT HELPERS
+// =============================================
+
+function getTodayKey() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function syncDailyUsage() {
+  const today = getTodayKey();
+  if (usageData.date !== today) {
+    usageData = { date: today, count: 0 };
+    saveUsage();
+  }
+}
+
+function saveUsage() {
+  localStorage.setItem(USAGE_KEY, JSON.stringify(usageData));
+}
+
+function saveProState() {
+  localStorage.setItem(PRO_KEY, JSON.stringify(proState));
+}
+
+function isProUser() {
+  return Boolean(proState.active && proState.code);
+}
+
+function getRemainingFreeMessages() {
+  syncDailyUsage();
+  if (isProUser()) return Infinity;
+  return Math.max(0, FREE_DAILY_LIMIT - (Number(usageData.count) || 0));
+}
+
+function incrementDailyUsage() {
+  syncDailyUsage();
+  if (isProUser()) return;
+  usageData.count = (Number(usageData.count) || 0) + 1;
+  saveUsage();
+}
+
+function openUpgradePrompt(customMessage) {
+  const msg =
+    customMessage ||
+    `Aaj ki ${FREE_DAILY_LIMIT} free messages ki limit poori ho gayi hai. Unlimited chat ke liye Rs. ${PRO_PRICE_RS} Pro Plan upgrade karein.`;
+
+  notify(msg);
+  showPage("plans");
+}
 
 // =============================================
 // STORAGE
@@ -38,6 +110,28 @@ function loadData() {
       ...JSON.parse(localStorage.getItem(SETTINGS_KEY))
     };
   } catch {}
+
+  try {
+    usageData = {
+      date: getTodayKey(),
+      count: 0,
+      ...JSON.parse(localStorage.getItem(USAGE_KEY))
+    };
+  } catch {
+    usageData = { date: getTodayKey(), count: 0 };
+  }
+  syncDailyUsage();
+
+  try {
+    proState = {
+      active: false,
+      code: "",
+      plan: "Free",
+      ...JSON.parse(localStorage.getItem(PRO_KEY))
+    };
+  } catch {
+    proState = { active: false, code: "", plan: "Free" };
+  }
 }
 
 function saveChats() {
@@ -167,7 +261,7 @@ function notify(message) {
   clearTimeout(box._timer);
   box._timer = setTimeout(() => {
     box.style.display = "none";
-  }, 2500);
+  }, 3000);
 }
 
 // =============================================
@@ -201,7 +295,6 @@ function renderMarkdown(text) {
 
   return safe;
 }
-
 // =============================================
 // HISTORY
 // =============================================
@@ -264,6 +357,11 @@ function renderHistory() {
 
 function home() {
   heading.textContent = "Aurevion AI";
+
+  const remaining = getRemainingFreeMessages();
+  const planNote = isProUser()
+    ? `Pro Plan Active (Rs. ${PRO_PRICE_RS}) • Unlimited Messages`
+    : `Free Plan • ${remaining} of ${FREE_DAILY_LIMIT} messages left today`;
 
   view.innerHTML = `
     <div class="aurevion-layout">
@@ -351,7 +449,7 @@ function home() {
           </div>
 
           <small class="composer-note">
-            Aurevion AI can make mistakes. Verify important information.
+            ${escapeHTML(planNote)} • Aurevion AI can make mistakes. Verify important information.
           </small>
 
         </div>
@@ -640,6 +738,8 @@ function startVoice() {
 // =============================================
 
 function speak(text) {
+  if (!settings.sound) return;
+
   if (!window.speechSynthesis) {
     notify("Speech is not supported.");
     return;
@@ -655,9 +755,8 @@ function speak(text) {
     "en-US";
 
   speechSynthesis.speak(utterance);
-}
-
-// =============================================
+ }
+ // =============================================
 // SEND MESSAGE
 // =============================================
 
@@ -672,6 +771,12 @@ async function sendMessage() {
 
   if (!text && !selectedImages.length) {
     notify("Enter a message first.");
+    return;
+  }
+
+  syncDailyUsage();
+  if (!isProUser() && usageData.count >= FREE_DAILY_LIMIT) {
+    openUpgradePrompt();
     return;
   }
 
@@ -737,6 +842,8 @@ async function requestAI(chat) {
     images: message.images || []
   }));
 
+  syncDailyUsage();
+
   try {
     const response = await fetch("/api/chat", {
       method: "POST",
@@ -748,54 +855,66 @@ async function requestAI(chat) {
       body: JSON.stringify({
         messages: payloadMessages,
         mode: modeSelect?.value || "quick",
-        language: settings.language
+        language: settings.language,
+        usedToday: isProUser() ? 0 : usageData.count,
+        accessCode: isProUser() ? proState.code : ""
       })
     });
 
-  
-const rawResponse = await response.text();
+    const rawResponse = await response.text();
 
-let data = {};
+    let data = {};
 
-try {
-  data = rawResponse ? JSON.parse(rawResponse) : {};
-} catch {
-  data = {
-    message: rawResponse || "Server returned an empty response."
-  };
-}
+    try {
+      data = rawResponse ? JSON.parse(rawResponse) : {};
+    } catch {
+      data = {
+        message: rawResponse || "Server returned an empty response."
+      };
+    }
 
-if (response.status === 429) {
-  notify(
-    data.message ||
-    "Aurevion AI usage limit reached. Please try again later."
-  );
+    if (response.status === 402 || data.error === "upgrade_required") {
+      const loading = container?.querySelector(".loading-message");
+      if (loading) loading.remove();
 
-  const loading = container?.querySelector(".loading-message");
-  if (loading) loading.remove();
+      openUpgradePrompt(
+        data.message ||
+        `Aaj ki ${FREE_DAILY_LIMIT} free messages ki limit poori ho gayi hai. Rs. ${PRO_PRICE_RS} Pro Plan upgrade karein.`
+      );
+      return;
+    }
 
-  return;
-}
+    if (response.status === 429) {
+      notify(
+        data.message ||
+        "Aurevion AI usage limit reached. Please try again later."
+      );
 
-if (!response.ok) {
-  throw new Error(
-    data.message || data.error || "Server error"
-  );
-}
+      const loading = container?.querySelector(".loading-message");
+      if (loading) loading.remove();
 
+      return;
+    }
 
-    
-const answer =
-  data.answer ||
-  data.reply ||
-  data.response ||
-  data.message ||
-  data.content ||
-  data.choices?.[0]?.message?.content;
+    if (!response.ok) {
+      throw new Error(
+        data.message || data.error || "Server error"
+      );
+    }
+
+    const answer =
+      data.answer ||
+      data.reply ||
+      data.response ||
+      data.message ||
+      data.content ||
+      data.choices?.[0]?.message?.content;
 
     if (!answer) {
       throw new Error("Empty AI response.");
     }
+
+    incrementDailyUsage();
 
     chat.messages.push({
       role: "assistant",
@@ -997,11 +1116,9 @@ function quranPage() {
         <button class="tool-card" data-prompt="Explain a Quranic topic with a verified reference.">
           Quran
         </button>
-
         <button class="tool-card" data-prompt="Explain a Hadith topic and its reference, if verified.">
           Hadith
         </button>
-
         <button class="tool-card" data-prompt="Explain an Islamic topic and distinguish verified sources from explanations.">
           Islamic Questions
         </button>
@@ -1081,39 +1198,120 @@ function settingsPage() {
 
     notify("Settings saved.");
   };
-}
-
-// =============================================
-// PLANS
+    }
+    // =============================================
+// PLANS (RS. 499 PRO ACTIVATION)
 // =============================================
 
 function plansPage() {
   heading.textContent = "Upgrade Plans";
+  syncDailyUsage();
+
+  const remaining = getRemainingFreeMessages();
+  const statusText = isProUser()
+    ? `Active: Pro Plan (Rs. ${PRO_PRICE_RS}) • Code: ${proState.code}`
+    : `Current Plan: Free (${usageData.count}/${FREE_DAILY_LIMIT} used today • ${remaining} left)`;
 
   view.innerHTML = `
     <div class="page-content">
       <h1>Upgrade Plans</h1>
+      <p>${escapeHTML(statusText)}</p>
 
       <div class="tools-grid">
         <div class="tool-card">
-          <h2>Free</h2>
-          <p>Basic AI access.</p>
+          <h2>Free Plan</h2>
+          <p>Rs. 0 • ${FREE_DAILY_LIMIT} messages per day</p>
+          <p>AI Chat, Image Understanding & Study Modes.</p>
         </div>
 
         <div class="tool-card">
-          <h2>Plus</h2>
-          <p>Future expanded features.</p>
-        </div>
-
-        <div class="tool-card">
-          <h2>Pro</h2>
-          <p>Future advanced features.</p>
+          <h2>Pro Plan — Rs. ${PRO_PRICE_RS}</h2>
+          <p><strong>Unlimited messages</strong> & full access</p>
+          <p>Instant activation via Pro Access Code.</p>
+          <button id="selectPro499" class="primary">
+            Upgrade for Rs. ${PRO_PRICE_RS}
+          </button>
         </div>
       </div>
 
-      <p>No payment system is connected yet.</p>
+      <br>
+
+      <div class="tool-card" id="proActivationBox">
+        <h3>Rs. ${PRO_PRICE_RS} Pro Activation</h3>
+        <p>${escapeHTML(PAYMENT_INSTRUCTIONS)}</p>
+
+        <input
+          type="text"
+          id="proCodeInput"
+          placeholder="Enter Pro Access Code (e.g. AUREVION-499)"
+          value="${escapeHTML(proState.code || "")}"
+        >
+
+        <br><br>
+
+        <button id="activateProBtn" class="primary">
+          Verify & Activate Pro
+        </button>
+
+        ${isProUser() ? `
+          <button id="resetProBtn" class="danger">
+            Switch to Free
+          </button>
+        ` : ""}
+      </div>
     </div>
   `;
+
+  document.getElementById("selectPro499").onclick = () => {
+    const input = document.getElementById("proCodeInput");
+    input?.focus();
+    notify(`Rs. ${PRO_PRICE_RS} Pro Plan ke liye payment ke baad access code enter karein.`);
+  };
+
+  document.getElementById("activateProBtn").onclick = async () => {
+    const codeInput = document.getElementById("proCodeInput");
+    const code = (codeInput?.value || "").trim().toUpperCase();
+
+    if (!code) {
+      notify("Please enter your Pro access code.");
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/verify-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code })
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (res.ok && data.valid) {
+        proState = {
+          active: true,
+          code,
+          plan: data.plan || `Pro (Rs. ${PRO_PRICE_RS})`
+        };
+        saveProState();
+        notify(data.message || "Pro Plan activated!");
+        plansPage();
+      } else {
+        notify(data.message || "Invalid access code.");
+      }
+    } catch {
+      notify("Could not verify code right now. Check server deployment.");
+    }
+  };
+
+  const resetBtn = document.getElementById("resetProBtn");
+  if (resetBtn) {
+    resetBtn.onclick = () => {
+      proState = { active: false, code: "", plan: "Free" };
+      saveProState();
+      notify("Switched back to Free Plan.");
+      plansPage();
+    };
+  }
 }
 
 // =============================================
@@ -1122,12 +1320,18 @@ function plansPage() {
 
 function accountPage() {
   heading.textContent = "Account";
+  syncDailyUsage();
+
+  const planLabel = isProUser()
+    ? `Pro Plan (Rs. ${PRO_PRICE_RS})`
+    : `Free Plan (${usageData.count}/${FREE_DAILY_LIMIT} today)`;
 
   view.innerHTML = `
     <div class="page-content">
       <h1>Account</h1>
 
       <div class="tool-card">
+        <p><strong>Plan:</strong> ${escapeHTML(planLabel)}</p>
         <p>Total chats: ${chats.length}</p>
         <p>Total messages: ${
           chats.reduce((n, c) => n + c.messages.length, 0)
@@ -1174,96 +1378,6 @@ function accountPage() {
     accountPage();
   };
 }
-
-// =============================================
-// ABOUT
-// =============================================
-
-function aboutPage() {
-  heading.textContent = "About Aurevion";
-
-  view.innerHTML = `
-    <div class="page-content">
-      <h1>About Aurevion AI</h1>
-
-      <h2>Fast · Intelligent · Versatile</h2>
-
-      <p>
-        Aurevion AI is an AI-powered assistant
-        designed for learning, creativity,
-        knowledge and productivity.
-      </p>
-
-      <h3>Features</h3>
-
-      <ul>
-        <li>AI Chat</li>
-        <li>Mathematics assistance</li>
-        <li>Programming assistance</li>
-        <li>Image understanding</li>
-        <li>Voice input</li>
-        <li>Islamic knowledge assistance</li>
-        <li>Multiple languages</li>
-      </ul>
-
-      <p>Version 1.0</p>
-    </div>
-  `;
-}
-
-// =============================================
-// OWNER SETTINGS
-// =============================================
-
-function adminPage() {
-  heading.textContent = "Owner Settings";
-
-  view.innerHTML = `
-    <div class="page-content">
-      <h1>Owner Settings</h1>
-
-      <div class="tool-card">
-        <p>Application: Aurevion AI</p>
-        <p>Frontend: JavaScript</p>
-        <p>Backend: API</p>
-        <p>AI Provider: Groq</p>
-      </div>
-
-      <br>
-
-      <button id="checkServer" class="primary">
-        Check Server
-      </button>
-
-      <div id="serverStatus"></div>
-    </div>
-  `;
-
-  document.getElementById("checkServer").onclick = async () => {
-    const status = document.getElementById("serverStatus");
-    status.textContent = "Checking...";
-
-    try {
-      const response = await fetch("/api/status");
-      const data = await response.json();
-
-      status.innerHTML = `
-        <div class="tool-card">
-          <pre>${escapeHTML(JSON.stringify(data, null, 2))}</pre>
-        </div>
-      `;
-    } catch {
-      status.textContent = "Server connection failed.";
-    }
-  };
-}
-
-// =============================================
-// MOBILE SIDEBAR
-// =============================================
-
-const menuButton = document.getElementById("menu");
-const sidebar = document.getElementById("sidebar");
 
 let backdrop = document.getElementById("backdrop");
 
@@ -1320,3 +1434,4 @@ home();
 // =============================================
 // END AUREVION AI
 // =============================================
+                          
