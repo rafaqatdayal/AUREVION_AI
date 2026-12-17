@@ -473,12 +473,16 @@ function setupSuggestions() {
   document.querySelectorAll(".suggestion").forEach(btn => {
     btn.onclick = () => {
       const prompt = document.getElementById("prompt");
+      if (!prompt) return;
 
-      prompt.value = btn.dataset.prompt;
+      prompt.value = btn.dataset.prompt || "";
+      prompt.style.height = "auto";
+      prompt.style.height = Math.min(prompt.scrollHeight, 150) + "px";
       prompt.focus();
     };
   });
 }
+
 
 // =============================================
 // MESSAGE RENDERING
