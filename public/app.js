@@ -277,7 +277,7 @@ function formatMathExpression(expr) {
     .replace(/&gt;/g, ">")
     .replace(/\\left(?=\s|\[|\(|\{|<|\|)/g, "")
     .replace(/\\right(?=\s|\]|\)|\}|>|\|)/g, "")
-    .replace(/\\boxed\{([\s\S]*?)\}/g, "<span class=\"math-box\">$1</span>")
+    .replace(/\\boxed\{([\s\S]*?)\}/g, `<span class="math-box">$1</span>`)
     .replace(/\\mathbf\{([^}]*)\}/g, "<strong>$1</strong>")
     .replace(/\\mathrm\{([^}]*)\}/g, "$1")
     .replace(/\\text\{([^}]*)\}/g, "$1")
@@ -296,7 +296,8 @@ function formatMathExpression(expr) {
     .replace(/\\approx/g, " ≈ ")
     .replace(/\\Rightarrow/g, " ⇒ ")
     .replace(/\\rightarrow|\\to/g, " → ")
-    .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1 / $2)")
+    .replace(/\\?frac\{([^{}]*)\}\{([^{}]*)\}/g, "($1 / $2)")
+    .replace(/\\?frac\{([^{}]*)\}/g, "($1)")
     .replace(/_\{([^}]*)\}/g, "<sub>$1</sub>")
     .replace(/\^\{([^}]*)\}/g, "<sup>$1</sup>")
     .replace(/_([A-Za-z0-9])/g, "<sub>$1</sub>")
@@ -338,10 +339,8 @@ function renderMarkdown(text) {
   safe = safe.replace(/\n/g, "<br>");
 
   return safe;
-}
-
-
-
+      }
+    
 
 // =============================================
 // HISTORY
