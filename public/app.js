@@ -51,16 +51,50 @@ function getTodayKey() {
   return `${y}-${m}-${d}`;
 }
 
+function getUsageStorageKey() {
+  const identity =
+    typeof authUser !== "undefined" && authUser?.signedIn && authUser?.email
+      ? String(authUser.email).trim().toLowerCase()
+      : "guest";
+  return `${USAGE_KEY}_${identity}`;
+}
+
 function syncDailyUsage() {
   const today = getTodayKey();
+  if (!usageData || typeof usageData !== "object") {
+    usageData = { date: today, count: 0 };
+    saveUsage();
+    return;
+  }
   if (usageData.date !== today) {
     usageData = { date: today, count: 0 };
     saveUsage();
+  } else {
+    usageData.count = Math.max(0, Number(usageData.count) || 0);
   }
 }
 
 function saveUsage() {
-  localStorage.setItem(USAGE_KEY, JSON.stringify(usageData));
+  syncDailyUsage();
+  const payload = JSON.stringify(usageData);
+  localStorage.setItem(getUsageStorageKey(), payload);
+  localStorage.setItem(USAGE_KEY, payload);
+}
+
+function loadUsageForCurrentUser() {
+  const key = getUsageStorageKey();
+  try {
+    const raw = localStorage.getItem(key) || localStorage.getItem(USAGE_KEY);
+    usageData = {
+      date: getTodayKey(),
+      count: 0,
+      ...(raw ? JSON.parse(raw) : {})
+    };
+  } catch {
+    usageData = { date: getTodayKey(), count: 0 };
+  }
+  syncDailyUsage();
+  saveUsage();
 }
 
 function saveProState() {
@@ -68,7 +102,7 @@ function saveProState() {
 }
 
 function isProUser() {
-  return Boolean(proState.active && proState.code);
+  return Boolean(proState && proState.active && proState.code);
 }
 
 function getRemainingFreeMessages() {
@@ -92,6 +126,7 @@ function openUpgradePrompt(customMessage) {
   notify(msg);
   showPage("plans");
 }
+
 
 // =============================================
 // STORAGE
