@@ -1,10 +1,23 @@
+
 // =============================================
 // AUREVION AI - COMPLETE FRONTEND
+// PART 1/5 - CORE SYSTEM
+// Owner: Rafaqat Daniyal
+// =============================================
+
+"use strict";
+
+// =============================================
+// DOM ELEMENTS
 // =============================================
 
 const view = document.getElementById("view");
 const heading = document.getElementById("heading");
 const modeSelect = document.getElementById("mode");
+
+// =============================================
+// CONFIGURATION
+// =============================================
 
 const STORAGE_KEY = "aurevion_chats_v2";
 const SETTINGS_KEY = "aurevion_settings_v2";
@@ -13,10 +26,18 @@ const PRO_KEY = "aurevion_pro_v1";
 
 const FREE_DAILY_LIMIT = 15;
 const PRO_PRICE_RS = 499;
-const PAYMENT_INSTRUCTIONS =
-  "Send Rs. 499 via Easypaisa / JazzCash / Bank and message owner Rafaqat Daniyal for your Pro Access Code.";
+
+const MAX_IMAGES = 3;
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+
+const API_URL = "/api/chat";
+
+// =============================================
+// APPLICATION STATE
+// =============================================
 
 let chats = [];
+
 let settings = {
   theme: "dark",
   language: "English",
@@ -24,7 +45,7 @@ let settings = {
 };
 
 let usageData = {
-  date: getTodayKey(),
+  date: "",
   count: 0
 };
 
@@ -40,176 +61,277 @@ let speech = null;
 let isSending = false;
 
 // =============================================
-// PLAN & DAILY LIMIT HELPERS (5 FREE / MULTI-LANG)
+// SAFE UTILITIES
 // =============================================
+
+function getElement(id) {
+  return document.getElementById(id);
+}
+
+function makeId() {
+  return Date.now().toString(36) +
+    Math.random().toString(36).slice(2);
+}
 
 function getTodayKey() {
   const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => {
+    const entities = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    };
+
+    return entities[char];
+  });
+}
+
+function formatTime(timestamp) {
+  try {
+    return new Date(timestamp).toLocaleString();
+  } catch {
+    return "";
+  }
 }
 
 function getActiveLanguage() {
-  const lang = String(settings?.language || "English").toLowerCase();
-  if (lang.includes("urdu") || lang.includes("اردو")) return "Urdu";
-  if (lang.includes("spanish") || lang.includes("español") || lang.includes("espanol")) return "Spanish";
+  const language = String(settings.language || "English").toLowerCase();
+
+  if (language.includes("roman")) return "Roman Urdu";
+  if (language.includes("urdu")) return "Urdu";
+  if (language.includes("spanish")) return "Spanish";
+
   return "English";
 }
 
+// =============================================
+// STORAGE HELPERS
+// =============================================
+
+function readStorage(key, fallback) {
+  try {
+    const value = localStorage.getItem(key);
+
+    return value ? JSON.parse(value) : fallback;
+  } catch (error) {
+    console.error("Storage read error:", key, error);
+    return fallback;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (error) {
+    console.error("Storage write error:", key, error);
+    notify("Could not save data on this device.");
+    return false;
+  }
+}
+
+// =============================================
+// LOAD APPLICATION DATA
+// =============================================
+
+function loadData() {
+  const savedChats = readStorage(STORAGE_KEY, []);
+  chats = Array.isArray(savedChats) ? savedChats : [];
+
+  const savedSettings = readStorage(SETTINGS_KEY, {});
+
+  settings = {
+    ...settings,
+    ...(savedSettings && typeof savedSettings === "object"
+      ? savedSettings
+      : {})
+  };
+
+  const savedPro = readStorage(PRO_KEY, {});
+
+  proState = {
+    ...proState,
+    ...(savedPro && typeof savedPro === "object"
+      ? savedPro
+      : {})
+  };
+
+  loadUsageForCurrentUser();
+
+  chats.forEach(chat => {
+    if (!Array.isArray(chat.messages)) {
+      chat.messages = [];
+    }
+  });
+}
+
+function saveChats() {
+  return writeStorage(STORAGE_KEY, chats);
+}
+
+function saveSettings() {
+  return writeStorage(SETTINGS_KEY, settings);
+}
+
+function saveProState() {
+  return writeStorage(PRO_KEY, proState);
+}
+
+// =============================================
+// USER USAGE SYSTEM
+// =============================================
+
 function getUsageStorageKey() {
-  const identity =
-    typeof authUser !== "undefined" && authUser?.signedIn && authUser?.email
-      ? String(authUser.email).trim().toLowerCase()
-      : "guest";
+  let identity = "guest";
+
+  if (
+    typeof authUser !== "undefined" &&
+    authUser &&
+    authUser.signedIn &&
+    authUser.email
+  ) {
+    identity = String(authUser.email).trim().toLowerCase();
+  }
+
   return `${USAGE_KEY}_${identity}`;
 }
 
 function syncDailyUsage() {
   const today = getTodayKey();
-  if (!usageData || typeof usageData !== "object") {
-    usageData = { date: today, count: 0 };
-    saveUsage();
-    return;
-  }
-  if (usageData.date !== today) {
-    usageData = { date: today, count: 0 };
-    saveUsage();
-  } else {
-    usageData.count = Math.max(0, Number(usageData.count) || 0);
-  }
-}
 
-function saveUsage() {
-  syncDailyUsage();
-  const payload = JSON.stringify(usageData);
-  localStorage.setItem(getUsageStorageKey(), payload);
-  localStorage.setItem(USAGE_KEY, payload);
+  if (!usageData || usageData.date !== today) {
+    usageData = {
+      date: today,
+      count: 0
+    };
+  }
+
+  usageData.count = Math.max(
+    0,
+    Number(usageData.count) || 0
+  );
 }
 
 function loadUsageForCurrentUser() {
   const key = getUsageStorageKey();
-  try {
-    const raw = localStorage.getItem(key) || localStorage.getItem(USAGE_KEY);
-    usageData = {
-      date: getTodayKey(),
-      count: 0,
-      ...(raw ? JSON.parse(raw) : {})
-    };
-  } catch {
-    usageData = { date: getTodayKey(), count: 0 };
-  }
+
+  const saved =
+    readStorage(key, null) ||
+    readStorage(USAGE_KEY, null);
+
+  usageData = {
+    date: getTodayKey(),
+    count: 0,
+    ...(saved && typeof saved === "object" ? saved : {})
+  };
+
   syncDailyUsage();
   saveUsage();
 }
 
-function saveProState() {
-  localStorage.setItem(PRO_KEY, JSON.stringify(proState));
+function saveUsage() {
+  syncDailyUsage();
+
+  writeStorage(getUsageStorageKey(), usageData);
+  writeStorage(USAGE_KEY, usageData);
+}
+
+function incrementDailyUsage() {
+  if (isProUser()) return;
+
+  syncDailyUsage();
+
+  usageData.count += 1;
+  saveUsage();
 }
 
 function isProUser() {
-  return Boolean(proState && proState.active && proState.code);
+  return Boolean(
+    proState &&
+    proState.active &&
+    proState.code
+  );
 }
 
 function getRemainingFreeMessages() {
   syncDailyUsage();
-  if (isProUser()) return Infinity;
-  return Math.max(0, FREE_DAILY_LIMIT - (Number(usageData.count) || 0));
-}
 
-function incrementDailyUsage() {
-  syncDailyUsage();
-  if (isProUser()) return;
-  usageData.count = (Number(usageData.count) || 0) + 1;
-  saveUsage();
+  if (isProUser()) {
+    return Infinity;
+  }
+
+  return Math.max(
+    0,
+    FREE_DAILY_LIMIT - usageData.count
+  );
 }
 
 function getLimitReachedMessage() {
-  const lang = getActiveLanguage();
-  if (lang === "Urdu") {
-    return `آج کے ${FREE_DAILY_LIMIT} مفت پیغامات پورے ہو گئے ہیں۔ لامحدود چیٹ کے لیے Rs. ${PRO_PRICE_RS} پرو پلان اپ گریڈ کریں۔`;
+  const language = getActiveLanguage();
+
+  if (language === "Urdu") {
+    return `آج کے ${FREE_DAILY_LIMIT} مفت پیغامات مکمل ہو گئے ہیں۔ پرو پلان کے لیے Rs. ${PRO_PRICE_RS} ادا کریں۔`;
   }
-  if (lang === "Spanish") {
-    return `Has alcanzado tu límite de ${FREE_DAILY_LIMIT} mensajes gratis de hoy. Mejora al Plan Pro por Rs. ${PRO_PRICE_RS} para chatear sin límite.`;
+
+  if (language === "Roman Urdu") {
+    return `Aaj ke ${FREE_DAILY_LIMIT} free messages complete ho gaye hain. Pro Plan Rs. ${PRO_PRICE_RS} mein upgrade karein.`;
   }
-  return `You have reached today's ${FREE_DAILY_LIMIT} free messages limit. Upgrade to the Rs. ${PRO_PRICE_RS} Pro Plan for unlimited chat.`;
+
+  if (language === "Spanish") {
+    return `You have reached your daily free message limit. Pro Plan: Rs. ${PRO_PRICE_RS}.`;
+  }
+
+  return `You have reached today's ${FREE_DAILY_LIMIT} free messages limit. Upgrade to the Rs. ${PRO_PRICE_RS} Pro Plan.`;
 }
-
-function openUpgradePrompt(customMessage) {
-  const msg = customMessage || getLimitReachedMessage();
-  notify(msg);
-  showPage("plans");
-}
-
-
-
 
 // =============================================
-// STORAGE
+// NOTIFICATION SYSTEM
 // =============================================
 
-function loadData() {
-  try {
-    chats = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
-  } catch {
-    chats = [];
+function notify(message) {
+  let box = getElement("aurevionNotice");
+
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "aurevionNotice";
+
+    Object.assign(box.style, {
+      position: "fixed",
+      bottom: "25px",
+      left: "50%",
+      transform: "translateX(-50%)",
+      background: "#222",
+      color: "#fff",
+      padding: "12px 18px",
+      borderRadius: "12px",
+      zIndex: "999999",
+      maxWidth: "90%",
+      textAlign: "center",
+      fontSize: "14px",
+      boxShadow: "0 4px 20px rgba(0,0,0,.3)"
+    });
+
+    document.body.appendChild(box);
   }
 
-  try {
-    settings = {
-      ...settings,
-      ...JSON.parse(localStorage.getItem(SETTINGS_KEY))
-    };
-  } catch {}
+  box.textContent = String(message);
+  box.style.display = "block";
 
-  try {
-    usageData = {
-      date: getTodayKey(),
-      count: 0,
-      ...JSON.parse(localStorage.getItem(USAGE_KEY))
-    };
-  } catch {
-    usageData = { date: getTodayKey(), count: 0 };
-  }
-  syncDailyUsage();
+  clearTimeout(box._timer);
 
-  try {
-    proState = {
-      active: false,
-      code: "",
-      plan: "Free",
-      ...JSON.parse(localStorage.getItem(PRO_KEY))
-    };
-  } catch {
-    proState = { active: false, code: "", plan: "Free" };
-  }
-}
-
-function saveChats() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
-}
-
-function saveSettings() {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-}
-
-function makeId() {
-  return Date.now().toString() + Math.random().toString(36).slice(2);
-}
-
-function escapeHTML(text) {
-  return String(text ?? "").replace(/[&<>"']/g, c => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  }[c]));
-}
-
-function formatTime(time) {
-  return new Date(time).toLocaleString();
+  box._timer = setTimeout(() => {
+    box.style.display = "none";
+  }, 3500);
 }
 
 // =============================================
@@ -217,7 +339,7 @@ function formatTime(time) {
 // =============================================
 
 function getCurrentChat() {
-  return chats.find(c => c.id === currentChatId);
+  return chats.find(chat => chat.id === currentChatId) || null;
 }
 
 function createChat() {
@@ -233,1483 +355,1649 @@ function createChat() {
   currentChatId = chat.id;
 
   saveChats();
-  home();
+
+  if (typeof home === "function") {
+    home();
+  }
+
+  return chat;
 }
 
 function ensureChat() {
   let chat = getCurrentChat();
 
   if (!chat) {
-    createChat();
-    chat = getCurrentChat();
+    chat = createChat();
   }
 
   return chat;
 }
 
+function openChat(id) {
+  const chat = chats.find(item => item.id === id);
+
+  if (!chat) return;
+
+  currentChatId = id;
+  selectedImages = [];
+
+  if (typeof home === "function") {
+    home();
+  }
+}
+
 function deleteChat(id) {
   if (!confirm("Delete this chat?")) return;
 
-  chats = chats.filter(c => c.id !== id);
+  chats = chats.filter(chat => chat.id !== id);
 
   if (currentChatId === id) {
     currentChatId = chats[0]?.id || null;
   }
 
   saveChats();
-  home();
+
+  if (typeof home === "function") {
+    home();
+  }
 }
 
 function renameChat(id) {
-  const chat = chats.find(c => c.id === id);
+  const chat = chats.find(item => item.id === id);
+
   if (!chat) return;
 
-  const newName = prompt("Enter new chat name:", chat.title);
+  const newName = prompt(
+    "Enter new chat name:",
+    chat.title
+  );
 
-  if (newName && newName.trim()) {
-    chat.title = newName.trim();
-    saveChats();
+  if (!newName || !newName.trim()) return;
+
+  chat.title = newName.trim();
+  chat.updated = Date.now();
+
+  saveChats();
+
+  if (typeof home === "function") {
     home();
   }
 }
 
-function openChat(id) {
-  currentChatId = id;
-  selectedImages = [];
-  home();
-}
-
 // =============================================
-// NOTIFICATION
+// UPGRADE PROMPT
 // =============================================
 
-function notify(message) {
-  let box = document.getElementById("aurevionNotice");
+function openUpgradePrompt(customMessage) {
+  notify(customMessage || getLimitReachedMessage());
 
-  if (!box) {
-    box = document.createElement("div");
-    box.id = "aurevionNotice";
-
-    Object.assign(box.style, {
-      position: "fixed",
-      bottom: "25px",
-      left: "50%",
-      transform: "translateX(-50%)",
-      background: "#222",
-      color: "#fff",
-      padding: "12px 18px",
-      borderRadius: "12px",
-      zIndex: "99999",
-      maxWidth: "90%",
-      textAlign: "center"
-    });
-
-    document.body.appendChild(box);
+  if (typeof showPage === "function") {
+    showPage("plans");
   }
-
-  box.textContent = message;
-  box.style.display = "block";
-
-  clearTimeout(box._timer);
-  box._timer = setTimeout(() => {
-    box.style.display = "none";
-  }, 3000);
 }
 
 // =============================================
-// MARKDOWN & EQUATIONS
+// BASIC MARKDOWN RENDERER
 // =============================================
 
-function formatMathExpression(expr) {
-  let out = String(expr || "");
+function renderMarkdown(value) {
+  let safe = escapeHTML(value);
 
-  out = out
-    .replace(/\\\[|\\\]|\\\(|\\\)|\$\$/g, "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/\\left(?=\s|\[|\(|\{|<|\|)/g, "")
-    .replace(/\\right(?=\s|\]|\)|\}|>|\|)/g, "")
-    .replace(/\\boxed\{([\s\S]*?)\}/g, `<span class="math-box">$1</span>`)
-    .replace(/\\mathbf\{([^}]*)\}/g, "<strong>$1</strong>")
-    .replace(/\\mathrm\{([^}]*)\}/g, "$1")
-    .replace(/\\text\{([^}]*)\}/g, "$1")
-    .replace(/\\vec\{([^}]*)\}/g, "<strong>$1</strong>")
-    .replace(/\\hat\{([^}]*)\}/g, "$1")
-    .replace(/\\oint/g, "∮")
-    .replace(/\\int/g, "∫")
-    .replace(/\\partial/g, "∂")
-    .replace(/\\nabla/g, "∇")
-    .replace(/\\cdot/g, " · ")
-    .replace(/\\times/g, " × ")
-    .replace(/\\pm/g, " ± ")
-    .replace(/\\neq/g, " ≠ ")
-    .replace(/\\leq/g, " ≤ ")
-    .replace(/\\geq/g, " ≥ ")
-    .replace(/\\approx/g, " ≈ ")
-    .replace(/\\Rightarrow/g, " ⇒ ")
-    .replace(/\\rightarrow|\\to/g, " → ")
-    .replace(/\\?frac\{([^{}]*)\}\{([^{}]*)\}/g, "($1 / $2)")
-    .replace(/\\?frac\{([^{}]*)\}/g, "($1)")
-    .replace(/_\{([^}]*)\}/g, "<sub>$1</sub>")
-    .replace(/\^\{([^}]*)\}/g, "<sup>$1</sup>")
-    .replace(/_([A-Za-z0-9])/g, "<sub>$1</sub>")
-    .replace(/\^([A-Za-z0-9])/g, "<sup>$1</sup>")
-    .replace(/;/g, "")
-    .replace(/\\/g, "");
-
-  return out.trim();
-}
-
-function renderMarkdown(text) {
-  let safe = escapeHTML(text);
-
-  safe = safe.replace(/```([\s\S]*?)```/g, (_, code) =>
-    `<pre><code>${code}</code></pre>`
+  safe = safe.replace(
+    /```([\s\S]*?)```/g,
+    (_, code) => `<pre><code>${code}</code></pre>`
   );
 
-  safe = safe.replace(/\$\$([\s\S]*?)\$\$/g, (_, math) =>
-    `<div class="math-block">${formatMathExpression(math)}</div>`
+  safe = safe.replace(
+    /`([^`\n]+)`/g,
+    "<code>$1</code>"
   );
 
-  safe = safe.replace(/\\\[([\s\S]*?)\\\]/g, (_, math) =>
-    `<div class="math-block">${formatMathExpression(math)}</div>`
+  safe = safe.replace(
+    /\*\*(.*?)\*\*/g,
+    "<strong>$1</strong>"
   );
 
-  safe = safe.replace(/\\\(([\s\S]*?)\\\)/g, (_, math) =>
-    `<span class="math-inline">${formatMathExpression(math)}</span>`
+  safe = safe.replace(
+    /\*(.*?)\*/g,
+    "<em>$1</em>"
   );
 
-  safe = safe.replace(/^---$/gm, "<hr>");
-  safe = safe.replace(/`([^`]+)`/g, "<code>$1</code>");
-  safe = safe.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
-  safe = safe.replace(/\*(.*?)\*/g, "<em>$1</em>");
-  safe = safe.replace(/^### (.*)$/gm, "<h3>$1</h3>");
-  safe = safe.replace(/^## (.*)$/gm, "<h2>$1</h2>");
-  safe = safe.replace(/^# (.*)$/gm, "<h1>$1</h1>");
-  safe = safe.replace(/^\s*-\s+(.*)$/gm, "<li>$1</li>");
-  safe = safe.replace(/(<li>.*<\/li>)/gs, "<ul>$1</ul>");
+  safe = safe.replace(
+    /^### (.+)$/gm,
+    "<h3>$1</h3>"
+  );
+
+  safe = safe.replace(
+    /^## (.+)$/gm,
+    "<h2>$1</h2>"
+  );
+
+  safe = safe.replace(
+    /^# (.+)$/gm,
+    "<h1>$1</h1>"
+  );
+
+  safe = safe.replace(
+    /^---$/gm,
+    "<hr>"
+  );
+
   safe = safe.replace(/\n/g, "<br>");
 
   return safe;
-      }
-    
+}
 
 // =============================================
-// HISTORY
+// END OF PART 1/5
+// NEXT: CHAT UI + HISTORY + MESSAGE RENDERING
 // =============================================
+
+// =============================================
+// AUREVION AI - PART 2/5
+// CHAT UI + HISTORY + MESSAGE RENDERING
+// =============================================
+
+// ---------- MESSAGE HELPERS ----------
+
+function addMessage(role, content, extra = {}) {
+    const chat = ensureChat();
+    if (!chat) return null;
+
+    const message = {
+        id: makeId(),
+        role,
+        content: String(content || ""),
+        timestamp: Date.now(),
+        ...extra
+    };
+
+    chat.messages.push(message);
+    chat.updatedAt = Date.now();
+
+    if (role === "user" && chat.title === "New Chat") {
+        chat.title = message.content.slice(0, 35) || "New Chat";
+    }
+
+    saveChats();
+    return message;
+}
+
+function updateMessage(messageId, newContent) {
+    const chat = getCurrentChat();
+    if (!chat) return;
+
+    const message = chat.messages.find(item => item.id === messageId);
+    if (!message) return;
+
+    message.content = String(newContent || "");
+    saveChats();
+}
+
+function removeMessage(messageId) {
+    const chat = getCurrentChat();
+    if (!chat) return;
+
+    chat.messages = chat.messages.filter(item => item.id !== messageId);
+    saveChats();
+    renderApp();
+}
+
+// ---------- HISTORY UI ----------
 
 function renderHistory() {
-  const history = document.getElementById("chatHistory");
+    const history = document.getElementById("history");
+    if (!history) return;
 
-  if (!history) return;
+    const sortedChats = [...chats].sort(
+        (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+    );
 
-  history.innerHTML = "";
-
-  if (!chats.length) {
-    history.innerHTML = `
-      <div class="history-empty">
-        <small>No chat history yet</small>
-      </div>
-    `;
-    return;
-  }
-
-  chats.forEach(chat => {
-    const item = document.createElement("div");
-
-    item.className = "history-item";
-
-    if (chat.id === currentChatId) {
-      item.classList.add("active");
+    if (!sortedChats.length) {
+        history.innerHTML = `
+            <div class="history-empty">
+                <p>No conversations yet.</p>
+            </div>
+        `;
+        return;
     }
 
-    item.innerHTML = `
-      <button class="history-open">
-        ${escapeHTML(chat.title)}
-      </button>
+    history.innerHTML = sortedChats.map(chat => `
+        <div class="history-item ${chat.id === currentChatId ? "active" : ""}"
+             data-chat-id="${escapeHTML(chat.id)}">
 
-      <div class="history-actions">
-        <button class="history-rename" title="Rename">✎</button>
-        <button class="history-delete" title="Delete">×</button>
-      </div>
+            <button class="history-open"
+                    data-open-chat="${escapeHTML(chat.id)}"
+                    type="button">
+                <span class="history-chat-title">
+                    ${escapeHTML(chat.title || "New Chat")}
+                </span>
+            </button>
+
+            <button class="history-delete"
+                    data-delete-chat="${escapeHTML(chat.id)}"
+                    type="button"
+                    aria-label="Delete conversation">
+                ×
+            </button>
+        </div>
+    `).join("");
+}
+
+// ---------- WELCOME SCREEN ----------
+
+function renderWelcome() {
+    const language = getActiveLanguage();
+
+    const welcomeText = language === "ur"
+        ? "AUREVION AI میں خوش آمدید"
+        : language === "roman"
+        ? "AUREVION AI mein khush aamdeed!"
+        : "Welcome to AUREVION AI";
+
+    const subtitle = language === "ur"
+        ? "آج آپ کیا سیکھنا یا جاننا چاہتے ہیں؟"
+        : language === "roman"
+        ? "Aaj aap kya seekhna ya janna chahtay hain?"
+        : "What would you like to learn or explore today?";
+
+    return `
+        <section class="welcome">
+            <div class="welcome-logo">✦</div>
+            <h2>${escapeHTML(welcomeText)}</h2>
+            <p>${escapeHTML(subtitle)}</p>
+
+            <div class="suggestions">
+                <button class="suggestion-btn"
+                        data-suggestion="Explain artificial intelligence in simple words.">
+                    <span>✦</span>
+                    <span>Learn about AI</span>
+                </button>
+
+                <button class="suggestion-btn"
+                        data-suggestion="Teach me English grammar step by step with examples.">
+                    <span>📚</span>
+                    <span>Learn English</span>
+                </button>
+
+                <button class="suggestion-btn"
+                        data-suggestion="Help me write a professional website using HTML, CSS and JavaScript.">
+                    <span>💻</span>
+                    <span>Website Development</span>
+                </button>
+
+                <button class="suggestion-btn"
+                        data-suggestion="Explain this topic step by step with simple examples.">
+                    <span>💡</span>
+                    <span>Step-by-step learning</span>
+                </button>
+            </div>
+        </section>
     `;
-
-    item.querySelector(".history-open").onclick = () => {
-      openChat(chat.id);
-    };
-
-    item.querySelector(".history-rename").onclick = () => {
-      renameChat(chat.id);
-    };
-
-    item.querySelector(".history-delete").onclick = () => {
-      deleteChat(chat.id);
-    };
-
-    history.appendChild(item);
-  });
 }
 
-// =============================================
-// CHAT PAGE
-// =============================================
+// ---------- MESSAGE ACTIONS ----------
 
-function home() {
-  heading.textContent = "Aurevion AI";
+function renderMessageActions(message) {
+    if (message.role !== "assistant") return "";
 
-  const remaining = getRemainingFreeMessages();
-  const planNote = isProUser()
-    ? `Pro Plan Active (Rs. ${PRO_PRICE_RS}) • Unlimited Messages`
-    : `Free Plan • ${remaining} of ${FREE_DAILY_LIMIT} messages left today`;
-
-  view.innerHTML = `
-    <div class="aurevion-layout">
-
-      <aside class="aurevion-history">
-        <h3>History</h3>
-
-        <div id="chatHistory"></div>
-      </aside>
-
-      <div class="aurevion-chat">
-
-        <div class="welcome" id="welcome">
-
-          <h1>Aurevion AI</h1>
-
-          <p>
-            Your intelligent AI assistant for learning,
-            creativity and knowledge.
-          </p>
-
-          <div class="suggestions">
-
-            <button class="suggestion"
-              data-prompt="Explain a difficult topic in simple words">
-              📚 Learn something
+    return `
+        <div class="message-actions">
+            <button type="button"
+                    class="copy-message"
+                    data-copy-message="${escapeHTML(message.id)}"
+                    title="Copy response">
+                Copy
             </button>
 
-            <button class="suggestion"
-              data-prompt="Solve this mathematics problem step by step">
-              🧮 Solve mathematics
+            <button type="button"
+                    class="speak-message"
+                    data-speak-message="${escapeHTML(message.id)}"
+                    title="Read aloud">
+                Speak
             </button>
-
-            <button class="suggestion"
-              data-prompt="Help me write a professional article">
-              ✍️ Writing
-            </button>
-
-            <button class="suggestion"
-              data-prompt="Explain artificial intelligence">
-              🤖 AI & Technology
-            </button>
-
-          </div>
-
         </div>
-
-        <div class="messages" id="messages"></div>
-
-        <div id="imagePreview"></div>
-
-        <div class="composer-wrap">
-
-          <div class="composer">
-
-            <button id="uploadImage" class="attach-btn"
-              title="Upload image">
-              ＋
-            </button>
-
-            <input
-              type="file"
-              id="imageInput"
-              accept="image/*"
-              multiple
-              hidden
-            >
-
-            <textarea
-              id="prompt"
-              placeholder="Ask Aurevion AI anything..."
-              rows="1"
-            ></textarea>
-
-            <button id="voiceInput" class="voice-btn"
-              title="Voice input">
-              🎙
-            </button>
-
-            <button id="sendBtn" class="send-btn"
-              title="Send message">
-              ➤
-            </button>
-
-          </div>
-
-          <small class="composer-note">
-            ${escapeHTML(planNote)} • Aurevion AI can make mistakes. Verify important information.
-          </small>
-
-        </div>
-
-      </div>
-
-    </div>
-  `;
-
-  renderHistory();
-  renderMessages();
-  setupSuggestions();
-  setupComposer();
+    `;
 }
 
-// =============================================
-// SUGGESTIONS
-// =============================================
+// ---------- SINGLE MESSAGE ----------
 
-function setupSuggestions() {
-  document.querySelectorAll(".suggestion").forEach(btn => {
-    btn.onclick = () => {
-      const prompt = document.getElementById("prompt");
-      if (!prompt) return;
+function renderSingleMessage(message) {
+    const isUser = message.role === "user";
+    const roleName = isUser ? "You" : "AUREVION AI";
 
-      prompt.value = btn.dataset.prompt || "";
-      prompt.style.height = "auto";
-      prompt.style.height = Math.min(prompt.scrollHeight, 150) + "px";
-      prompt.focus();
-    };
-  });
+    const imageHTML = Array.isArray(message.images)
+        ? message.images.map(imageData => `
+            <img class="message-image"
+                 src="${imageData}"
+                 alt="Uploaded image"
+                 loading="lazy">
+        `).join("")
+        : "";
+
+    const contentHTML = isUser
+        ? `<div class="message-text">${escapeHTML(message.content).replace(/\n/g, "<br>")}</div>`
+        : `<div class="message-text">${renderMarkdown(message.content)}</div>`;
+
+    return `
+        <article class="message ${isUser ? "user-message" : "ai-message"}"
+                 data-message-id="${escapeHTML(message.id || "")}">
+
+            <div class="message-avatar">
+                ${isUser ? "You" : "✦"}
+            </div>
+
+            <div class="message-body">
+                <div class="message-label">${roleName}</div>
+
+                ${imageHTML}
+
+                <div class="message-content">
+                    ${contentHTML}
+                </div>
+
+                ${renderMessageActions(message)}
+            </div>
+        </article>
+    `;
 }
 
-
-// =============================================
-// MESSAGE RENDERING
-// =============================================
+// ---------- CHAT MESSAGES ----------
 
 function renderMessages() {
-  const container = document.getElementById("messages");
-  const welcome = document.getElementById("welcome");
+    const chat = getCurrentChat();
 
-  if (!container) return;
+    if (!chat || !Array.isArray(chat.messages) || chat.messages.length === 0) {
+        return renderWelcome();
+    }
 
-  container.innerHTML = "";
-
-  const chat = getCurrentChat();
-
-  if (!chat || !chat.messages.length) {
-    if (welcome) welcome.style.display = "block";
-    return;
-  }
-
-  if (welcome) welcome.style.display = "none";
-
-  chat.messages.forEach((message, index) => {
-    container.appendChild(createMessageElement(message, index));
-  });
-
-  container.scrollTop = container.scrollHeight;
-}
-
-function createMessageElement(message, index) {
-  const div = document.createElement("div");
-
-  div.className = `message ${message.role}`;
-
-  const label = message.role === "user" ? "You" : "Aurevion AI";
-
-  let imagesHTML = "";
-
-  if (message.images && message.images.length) {
-    imagesHTML = `
-      <div class="message-images">
-        ${message.images.map(img => `
-          <img src="${img}" alt="Uploaded image">
-        `).join("")}
-      </div>
+    return `
+        <section class="messages">
+            ${chat.messages.map(renderSingleMessage).join("")}
+        </section>
     `;
-  }
-
-  div.innerHTML = `
-    <div class="message-label">${label}</div>
-
-    ${imagesHTML}
-
-    <div class="message-content">
-      ${renderMarkdown(message.content)}
-    </div>
-
-    ${message.role === "assistant" ? `
-      <div class="message-actions">
-
-        <button class="copy-message" title="Copy">
-          📋
-        </button>
-
-        <button class="speak-message" title="Read aloud">
-          🔊
-        </button>
-
-        <button class="regenerate-message" title="Regenerate">
-          ↻
-        </button>
-
-      </div>
-    ` : ""}
-  `;
-
-  if (message.role === "assistant") {
-    const content = message.content;
-
-    div.querySelector(".copy-message").onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(content);
-        notify("Copied!");
-      } catch {
-        notify("Copy not available");
-      }
-    };
-
-    div.querySelector(".speak-message").onclick = () => {
-      speak(content);
-    };
-
-    div.querySelector(".regenerate-message").onclick = () => {
-      regenerate(index);
-    };
-  }
-
-  return div;
 }
 
-// =============================================
-// COMPOSER
-// =============================================
+// ---------- IMAGE PREVIEW ----------
 
-function setupComposer() {
-  const prompt = document.getElementById("prompt");
-  const sendBtn = document.getElementById("sendBtn");
-  const uploadBtn = document.getElementById("uploadImage");
-  const imageInput = document.getElementById("imageInput");
-  const voiceBtn = document.getElementById("voiceInput");
+function renderImagePreviews() {
+    const preview = document.getElementById("imagePreview");
+    if (!preview) return;
 
-  sendBtn.onclick = sendMessage;
-
-  prompt.addEventListener("keydown", e => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
+    if (!selectedImages.length) {
+        preview.innerHTML = "";
+        preview.style.display = "none";
+        return;
     }
-  });
 
-  prompt.addEventListener("input", () => {
-    prompt.style.height = "auto";
-    prompt.style.height = Math.min(prompt.scrollHeight, 150) + "px";
-  });
+    preview.style.display = "flex";
 
-  uploadBtn.onclick = () => imageInput.click();
+    preview.innerHTML = selectedImages.map((item, index) => `
+        <div class="image-preview-item">
+            <img src="${item.data}" alt="Selected image">
 
-  imageInput.onchange = async () => {
-    const files = Array.from(imageInput.files || []);
+            <button type="button"
+                    data-remove-image="${index}"
+                    aria-label="Remove image">
+                ×
+            </button>
+        </div>
+    `).join("");
+}
 
-    if (selectedImages.length + files.length > 4) {
-      notify("Maximum 4 images allowed.");
-      imageInput.value = "";
-      return;
+// ---------- CHAT COMPOSER ----------
+
+function renderComposer() {
+    return `
+        <div class="composer-wrap">
+            <div id="imagePreview" class="image-preview"></div>
+
+            <div class="composer">
+                <input type="file"
+                       id="imageInput"
+                       accept="image/*"
+                       multiple
+                       hidden>
+
+                <button type="button"
+                        id="attachButton"
+                        class="attach-btn"
+                        title="Attach images">
+                    +
+                </button>
+
+                <textarea id="messageInput"
+                          rows="1"
+                          maxlength="20000"
+                          placeholder="Ask AUREVION AI anything..."></textarea>
+
+                <button type="button"
+                        id="voiceButton"
+                        class="voice-btn"
+                        title="Voice input">
+                    🎙
+                </button>
+
+                <button type="button"
+                        id="sendButton"
+                        class="send-btn"
+                        title="Send message">
+                    ➤
+                </button>
+            </div>
+
+            <p class="composer-note">
+                AUREVION AI can make mistakes. Check important information.
+            </p>
+        </div>
+    `;
+}
+
+// ---------- MAIN APP RENDER ----------
+
+function renderApp() {
+    if (!view) {
+        console.error("AUREVION AI: #view element not found.");
+        return;
     }
+
+    ensureChat();
+
+    const chat = getCurrentChat();
+
+    if (heading) {
+        heading.textContent = chat && chat.messages.length
+            ? (chat.title || "Chat")
+            : "AUREVION AI";
+    }
+
+    view.innerHTML = `
+        <div class="aurevion-layout">
+            <main class="chat-main">
+                <div class="chat-messages-area" id="messagesArea">
+                    ${renderMessages()}
+                </div>
+
+                ${renderComposer()}
+            </main>
+        </div>
+    `;
+
+    renderHistory();
+    renderImagePreviews();
+
+    const messagesArea = document.getElementById("messagesArea");
+    if (messagesArea) {
+        messagesArea.scrollTop = messagesArea.scrollHeight;
+    }
+}
+
+// ---------- IMAGE READING ----------
+
+function readImageFile(file) {
+    return new Promise((resolve, reject) => {
+        if (!file || !file.type.startsWith("image/")) {
+            reject(new Error("Please select a valid image."));
+            return;
+        }
+
+        if (file.size > MAX_IMAGE_SIZE) {
+            reject(new Error("Image must be 5 MB or smaller."));
+            return;
+        }
+
+        const reader = new FileReader();
+
+        reader.onload = () => {
+            resolve({
+                name: file.name,
+                type: file.type,
+                data: reader.result
+            });
+        };
+
+        reader.onerror = () => {
+            reject(new Error("Could not read this image."));
+        };
+
+        reader.readAsDataURL(file);
+    });
+}
+
+// ---------- ADD SELECTED IMAGES ----------
+
+async function addSelectedImages(fileList) {
+    const files = Array.from(fileList || []);
+
+    if (!files.length) return;
 
     for (const file of files) {
-      if (!file.type.startsWith("image/")) {
-        notify("Please select image files.");
-        continue;
-      }
+        if (selectedImages.length >= MAX_IMAGES) {
+            notify("You can attach up to 3 images.");
+            break;
+        }
 
-      if (file.size > 5 * 1024 * 1024) {
-        notify("Each image must be under 5 MB.");
-        continue;
-      }
-
-      const base64 = await readImage(file);
-
-      selectedImages.push(base64);
+        try {
+            const image = await readImageFile(file);
+            selectedImages.push(image);
+        } catch (error) {
+            notify(error.message || "Image upload failed.");
+        }
     }
 
-    imageInput.value = "";
+    renderImagePreviews();
+}
 
-    renderImagePreview();
-  };
+// ---------- REMOVE SELECTED IMAGE ----------
 
-  voiceBtn.onclick = startVoice;
+function removeSelectedImage(index) {
+    if (index < 0 || index >= selectedImages.length) return;
+
+    selectedImages.splice(index, 1);
+    renderImagePreviews();
 }
 
 // =============================================
-// IMAGE READER
+// END OF PART 2/5
+// NEXT: AI REQUEST + SEND MESSAGE + ERROR HANDLING
 // =============================================
 
-function readImage(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
+// =============================================
+// AUREVION AI - PART 3/5
+// AI REQUEST + SEND MESSAGE + ERROR HANDLING
+// =============================================
 
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = reject;
+// ---------- EXTRACT AI RESPONSE ----------
 
-    reader.readAsDataURL(file);
-  });
+function extractAIResponse(data) {
+    if (!data || typeof data !== "object") {
+        throw new Error("Invalid response received from AI server.");
+    }
+
+    if (data.error) {
+        const errorMessage = typeof data.error === "string"
+            ? data.error
+            : data.error.message;
+
+        throw new Error(errorMessage || "AI server returned an error.");
+    }
+
+    const content =
+        data.choices?.[0]?.message?.content ??
+        data.reply ??
+        data.response ??
+        data.answer ??
+        data.message;
+
+    if (typeof content === "string" && content.trim()) {
+        return content.trim();
+    }
+
+    if (Array.isArray(content)) {
+        const textContent = content
+            .filter(item => item && item.type === "text")
+            .map(item => item.text || "")
+            .join("\n")
+            .trim();
+
+        if (textContent) return textContent;
+    }
+
+    throw new Error("AI returned an empty response. Please try again.");
 }
 
-// =============================================
-// IMAGE PREVIEW
-// =============================================
+// ---------- AI SERVER REQUEST ----------
 
-function renderImagePreview() {
-  const preview = document.getElementById("imagePreview");
+async function requestAI(messages, images = []) {
+    if (!Array.isArray(messages) || messages.length === 0) {
+        throw new Error("No messages available to send.");
+    }
 
-  if (!preview) return;
+    const cleanMessages = messages.map(message => ({
+        role: message.role,
+        content: String(message.content || "")
+    }));
 
-  preview.innerHTML = "";
-
-  selectedImages.forEach((image, index) => {
-    const item = document.createElement("div");
-
-    item.className = "image-preview-item";
-
-    item.innerHTML = `
-      <img src="${image}" alt="Preview">
-
-      <button class="remove-image" title="Remove image">
-        ×
-      </button>
-    `;
-
-    item.querySelector(".remove-image").onclick = () => {
-      selectedImages.splice(index, 1);
-      renderImagePreview();
+    const payload = {
+        messages: cleanMessages,
+        images: images,
+        mode: modeSelect ? modeSelect.value : "normal",
+        language: getActiveLanguage()
     };
 
-    preview.appendChild(item);
-  });
-}
+    let response;
 
-// =============================================
-// VOICE INPUT
-// =============================================
-
-function startVoice() {
-  const SpeechRecognition =
-    window.SpeechRecognition ||
-    window.webkitSpeechRecognition;
-
-  if (!SpeechRecognition) {
-    notify("Voice input is not supported in this browser.");
-    return;
-  }
-
-  speech = new SpeechRecognition();
-
-  speech.lang =
-    settings.language === "Urdu" ? "ur-PK" :
-    settings.language === "Roman Urdu" ? "ur-PK" :
-    "en-US";
-
-  speech.continuous = false;
-  speech.interimResults = false;
-
-  speech.onstart = () => {
-    notify("Listening...");
-  };
-
-  speech.onresult = event => {
-    const text = event.results[0][0].transcript;
-
-    const prompt = document.getElementById("prompt");
-
-    if (prompt) {
-      prompt.value += text;
-      prompt.focus();
-    }
-  };
-
-  speech.onerror = () => {
-    notify("Voice input error.");
-  };
-
-  speech.start();
-}
-
-// =============================================
-// READ ALOUD
-// =============================================
-
-function speak(text) {
-  if (!settings.sound) return;
-
-  if (!window.speechSynthesis) {
-    notify("Speech is not supported.");
-    return;
-  }
-
-  speechSynthesis.cancel();
-
-  const utterance = new SpeechSynthesisUtterance(text);
-
-  utterance.lang =
-    settings.language === "Urdu" ? "ur-PK" :
-    settings.language === "Roman Urdu" ? "ur-PK" :
-    "en-US";
-
-  speechSynthesis.speak(utterance);
- }
- // =============================================
-// SEND MESSAGE
-// =============================================
-
-async function sendMessage() {
-  if (isSending) return;
-
-  const prompt = document.getElementById("prompt");
-
-  if (!prompt) return;
-
-  const text = prompt.value.trim();
-
-  if (!text && !selectedImages.length) {
-    notify("Enter a message first.");
-    return;
-  }
-
-  syncDailyUsage();
-  if (!isProUser() && usageData.count >= FREE_DAILY_LIMIT) {
-    openUpgradePrompt();
-    return;
-  }
-
-  const chat = ensureChat();
-
-  const userMessage = {
-    role: "user",
-    content: text,
-    images: [...selectedImages],
-    time: Date.now()
-  };
-
-  chat.messages.push(userMessage);
-
-  if (chat.messages.length === 1) {
-    chat.title = text
-      ? text.slice(0, 40)
-      : "Image conversation";
-  }
-
-  chat.updated = Date.now();
-
-  prompt.value = "";
-  prompt.style.height = "auto";
-
-  selectedImages = [];
-
-  isSending = true;
-
-  saveChats();
-  home();
-
-  await requestAI(chat);
-
-  isSending = false;
-
-  const btn = document.getElementById("sendBtn");
-
-  if (btn) btn.disabled = false;
-}
-
-// =============================================
-// REQUEST AI (CHAT & IMAGE SOLVE)
-// =============================================
-
-async function requestAI(chat) {
-  const container = document.getElementById("messages");
-
-  syncDailyUsage();
-
-  if (typeof getRemainingFreeMessages === "function" && getRemainingFreeMessages() <= 0) {
-    openUpgradePrompt();
-    return;
-  }
-
-  if (container) {
-    container.innerHTML += `
-      <div class="message assistant loading-message">
-        <div class="message-label">Aurevion AI</div>
-        <div class="message-content">
-          Thinking...
-        </div>
-      </div>
-    `;
-  }
-
-  const payloadMessages = (chat.messages || []).map(message => {
-    const imgs = Array.isArray(message.images) ? message.images : [];
-    const hasImages = imgs.length > 0;
-    const rawText = String(message.content || "").trim();
-
-    let finalContent = rawText;
-    if (message.role === "user" && hasImages) {
-      const solveInstruction =
-        "Identify everything shown in the image(s) and solve any question, equation, diagram, or problem completely step by step with clear final answers.";
-      finalContent = rawText ? `${rawText}\n\n${solveInstruction}` : solveInstruction;
-    }
-
-    return {
-      role: message.role,
-      content: finalContent,
-      images: imgs
-    };
-  });
-
-  try {
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        messages: payloadMessages,
-        mode: modeSelect?.value || "quick",
-        language: settings?.language || "English",
-        usedToday: isProUser() ? 0 : (Number(usageData?.count) || 0),
-        accessCode: isProUser() ? proState.code : ""
-      })
-    });
-
-    const rawResponse = await response.text();
-
-    let data = {};
     try {
-      data = rawResponse ? JSON.parse(rawResponse) : {};
-    } catch {
-      data = {
-        message: rawResponse || "Server returned an empty response."
-      };
+        response = await fetch(API_URL, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(payload)
+        });
+    } catch (error) {
+        if (error.name === "AbortError") {
+            throw new Error("Request timed out. Please try again.");
+        }
+
+        throw new Error(
+            "Failed to connect to the AI server. Check your internet and backend deployment."
+        );
     }
 
-    if (response.status === 402 || data.error === "upgrade_required") {
-      const loading = container?.querySelector(".loading-message");
-      if (loading) loading.remove();
+    let data;
 
-      openUpgradePrompt(
-        data.message ||
-        `Aaj ki ${FREE_DAILY_LIMIT} free messages ki limit poori ho gayi hai. Rs. ${PRO_PRICE_RS} Pro Plan upgrade karein.`
-      );
-      return;
-    }
-
-    if (response.status === 429) {
-      notify(
-        data.message ||
-        "Aurevion AI usage limit reached. Please try again later."
-      );
-
-      const loading = container?.querySelector(".loading-message");
-      if (loading) loading.remove();
-
-      return;
+    try {
+        data = await response.json();
+    } catch (error) {
+        throw new Error(
+            "AI server returned an invalid response. Please check the backend."
+        );
     }
 
     if (!response.ok) {
-      throw new Error(
-        data.message || data.error || "Server error"
-      );
+        const serverMessage =
+            data?.error?.message ||
+            data?.error ||
+            data?.message ||
+            "";
+
+        if (response.status === 429) {
+            throw new Error(
+                "AUREVION AI — Temporary Usage Limit. Please wait and try again later."
+            );
+        }
+
+        if (response.status === 402) {
+            throw new Error(
+                "Your current AI usage limit has been reached."
+            );
+        }
+
+        if (response.status === 401 || response.status === 403) {
+            throw new Error(
+                "AI server authentication failed. Please check the API key settings."
+            );
+        }
+
+        throw new Error(
+            typeof serverMessage === "string" && serverMessage
+                ? serverMessage
+                : `AI server error (${response.status}). Please try again.`
+        );
     }
 
-    const answer =
-      data.answer ||
-      data.reply ||
-      data.response ||
-      data.message ||
-      data.content ||
-      data.choices?.[0]?.message?.content;
+    return extractAIResponse(data);
+}
 
-    if (!answer) {
-      throw new Error("Empty AI response.");
+// ---------- LOADING INDICATOR ----------
+
+function showTypingIndicator() {
+    const area = document.getElementById("messagesArea");
+    if (!area) return;
+
+    const existing = document.getElementById("aiTypingIndicator");
+    if (existing) existing.remove();
+
+    const indicator = document.createElement("div");
+
+    indicator.id = "aiTypingIndicator";
+    indicator.className = "message ai-message typing-message";
+
+    indicator.innerHTML = `
+        <div class="message-avatar">✦</div>
+        <div class="message-body">
+            <div class="message-label">AUREVION AI</div>
+            <div class="typing-indicator">
+                <span></span>
+                <span></span>
+                <span></span>
+            </div>
+            <p>Thinking...</p>
+        </div>
+    `;
+
+    area.appendChild(indicator);
+    area.scrollTop = area.scrollHeight;
+}
+
+// ---------- REMOVE LOADING INDICATOR ----------
+
+function hideTypingIndicator() {
+    const indicator = document.getElementById("aiTypingIndicator");
+
+    if (indicator) {
+        indicator.remove();
+    }
+}
+
+// ---------- DISABLE COMPOSER ----------
+
+function setComposerDisabled(disabled) {
+    const input = document.getElementById("messageInput");
+    const sendButton = document.getElementById("sendButton");
+    const attachButton = document.getElementById("attachButton");
+
+    if (input) input.disabled = disabled;
+    if (sendButton) sendButton.disabled = disabled;
+    if (attachButton) attachButton.disabled = disabled;
+
+    if (sendButton) {
+        sendButton.textContent = disabled ? "..." : "➤";
+    }
+}
+
+// ---------- SEND MESSAGE ----------
+
+async function sendMessage(textOverride = null) {
+    if (isSending) return;
+
+    const input = document.getElementById("messageInput");
+
+    const messageText = typeof textOverride === "string"
+        ? textOverride.trim()
+        : (input ? input.value.trim() : "");
+
+    const hasImages = selectedImages.length > 0;
+
+    if (!messageText && !hasImages) {
+        notify("Please enter a message or attach an image.");
+        return;
     }
 
-    incrementDailyUsage();
-
-    chat.messages.push({
-      role: "assistant",
-      content: answer,
-      time: Date.now()
-    });
-
-    chat.updated = Date.now();
-
-    saveChats();
-    home();
-  } catch (error) {
-    if (container) {
-      const loading = container.querySelector(".loading-message");
-      if (loading) loading.remove();
+    if (!isProUser() && getRemainingFreeMessages() <= 0) {
+        notify(getLimitReachedMessage());
+        openUpgradePrompt();
+        return;
     }
 
-    chat.messages.push({
-      role: "assistant",
-      content:
-        "I could not connect to the AI server. Please check the backend, API key and deployment settings.\n\nError: " +
-        error.message,
-      time: Date.now()
-    });
+    const attachedImages = selectedImages.map(item => item.data);
 
-    saveChats();
-    home();
-  }
-                                               }
-      
-  
+    const chat = ensureChat();
+    if (!chat) {
+        notify("Could not create a conversation.");
+        return;
+    }
 
-    
+    const userMessage = addMessage(
+        "user",
+        messageText || "Please explain this image.",
+        { images: attachedImages }
+    );
 
-// =============================================
-// REGENERATE
-// =============================================
+    if (!userMessage) {
+        notify("Could not save your message.");
+        return;
+    }
 
-async function regenerate(index) {
-  const chat = getCurrentChat();
+    selectedImages = [];
 
-  if (!chat || isSending) return;
+    isSending = true;
 
-  if (chat.messages[index]?.role !== "assistant") return;
+    renderApp();
+    setComposerDisabled(true);
+    showTypingIndicator();
 
-  chat.messages.splice(index, 1);
+    try {
+        const currentChat = getCurrentChat();
 
-  saveChats();
+        const messages = currentChat.messages.map(message => ({
+            role: message.role,
+            content: message.content
+        }));
 
-  isSending = true;
+        const lastMessageImages = userMessage.images || [];
 
-  home();
+        const aiResponse = await requestAI(
+            messages,
+            lastMessageImages
+        );
 
-  await requestAI(chat);
+        addMessage("assistant", aiResponse);
 
-  isSending = false;
+        if (!isProUser()) {
+            incrementDailyUsage();
+        }
+
+        saveChats();
+
+        hideTypingIndicator();
+        renderApp();
+
+    } catch (error) {
+        hideTypingIndicator();
+
+        console.error("AUREVION AI request error:", error);
+
+        notify(
+            error.message || "Something went wrong. Please try again."
+        );
+
+        renderApp();
+
+    } finally {
+        isSending = false;
+        setComposerDisabled(false);
+
+        const messageInput = document.getElementById("messageInput");
+
+        if (messageInput) {
+            messageInput.focus();
+        }
+    }
 }
 
 // =============================================
-// NEW CHAT
+// END OF PART 3/5
+// NEXT: SETTINGS + LANGUAGE + THEME + ACCOUNT UI
 // =============================================
 
-document.getElementById("newChat").onclick = () => {
-  createChat();
-};
-
 // =============================================
-// NAVIGATION
+// AUREVION AI - PART 4/5
+// SETTINGS + LANGUAGE + THEME + ACCOUNT
 // =============================================
 
-function showPage(page) {
-  document.querySelectorAll(".nav").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.view === page);
-  });
+// ---------- DEFAULT SETTINGS ----------
 
-  closeSidebar();
-
-  switch (page) {
-    case "chat":
-      home();
-      break;
-
-    case "tools":
-      toolsPage();
-      break;
-
-    case "quran":
-      quranPage();
-      break;
-
-    case "settings":
-      settingsPage();
-      break;
-
-    case "plans":
-      plansPage();
-      break;
-
-    case "account":
-      accountPage();
-      break;
-
-    case "about":
-      aboutPage();
-      break;
-
-    case "admin":
-      adminPage();
-      break;
-
-    default:
-      home();
-  }
-}
-
-document.querySelectorAll(".nav").forEach(button => {
-  button.onclick = () => {
-    showPage(button.dataset.view);
-  };
-});
-
-// =============================================
-// TOOLS PAGE
-// =============================================
-
-function toolsPage() {
-  heading.textContent = "AI Tools";
-
-  view.innerHTML = `
-    <div class="page-content">
-
-      <h1>AI Tools</h1>
-
-      <p>Explore tools powered by AI.</p>
-
-      <div class="tools-grid">
-
-        <button class="tool-card"
-          data-prompt="Explain a mathematics problem step by step">
-          🧮 Mathematics Solver
-        </button>
-
-        <button class="tool-card"
-          data-prompt="Help me write an essay">
-          ✍️ Writing Assistant
-        </button>
-
-        <button class="tool-card"
-          data-prompt="Explain programming concepts with examples">
-          💻 Coding Assistant
-        </button>
-
-        <button class="tool-card"
-          data-prompt="Explain science concepts simply">
-          🔬 Science Assistant
-        </button>
-
-        <button class="tool-card"
-          data-prompt="Help me learn English grammar">
-          📚 English Learning
-        </button>
-
-        <button class="tool-card"
-          data-prompt="Explain artificial intelligence and technology">
-          🤖 AI & Technology
-        </button>
-
-      </div>
-
-    </div>
-  `;
-
-  view.querySelectorAll(".tool-card").forEach(button => {
-    button.onclick = () => {
-      createChat();
-
-      const prompt = document.getElementById("prompt");
-
-      if (prompt) {
-        prompt.value = button.dataset.prompt;
-      }
+function getDefaultSettings() {
+    return {
+        theme: "dark",
+        language: "en",
+        sound: true,
+        enterToSend: true,
+        modelMode: "normal"
     };
-  });
 }
 
-// =============================================
-// ISLAMIC KNOWLEDGE PAGE
-// =============================================
+// ---------- UPDATE SETTINGS ----------
 
-function quranPage() {
-  heading.textContent = "Islamic Knowledge";
+function updateSetting(key, value) {
+    settings[key] = value;
+    saveSettings();
 
-  view.innerHTML = `
-    <div class="page-content">
-      <h1>Islamic Knowledge</h1>
-      <p>Explore Islamic knowledge carefully and responsibly.</p>
+    if (key === "theme") {
+        applyTheme();
+    }
 
-      <div class="tools-grid">
-        <button class="tool-card" data-prompt="Explain a Quranic topic with a verified reference.">
-          Quran
-        </button>
-        <button class="tool-card" data-prompt="Explain a Hadith topic and its reference, if verified.">
-          Hadith
-        </button>
-        <button class="tool-card" data-prompt="Explain an Islamic topic and distinguish verified sources from explanations.">
-          Islamic Questions
-        </button>
-      </div>
+    if (key === "language") {
+        applyLanguage();
+    }
 
-      <p>
-        Quran verses, Hadith, Arabic text and references
-        must not be invented. Unverified information
-        must be clearly identified.
-      </p>
-    </div>
-  `;
-
-  view.querySelectorAll(".tool-card").forEach(button => {
-    button.onclick = () => {
-      createChat();
-      const prompt = document.getElementById("prompt");
-
-      if (prompt) prompt.value = button.dataset.prompt;
-    };
-  });
+    if (key === "modelMode" && modeSelect) {
+        modeSelect.value = value;
+    }
 }
 
-// =============================================
-// SETTINGS
-// =============================================
+// ---------- THEME ----------
 
-function settingsPage() {
-  heading.textContent = "Settings";
+function applyTheme() {
+    const theme = settings.theme === "light" ? "light" : "dark";
 
-  view.innerHTML = `
-    <div class="page-content">
-      <h1>Settings</h1>
+    document.documentElement.setAttribute("data-theme", theme);
+    document.body.classList.toggle("light-theme", theme === "light");
+    document.body.classList.toggle("dark-theme", theme === "dark");
 
-      <label>Language</label>
-      <select id="languageSelect">
-        <option value="English">English</option>
-        <option value="Urdu">Urdu</option>
-        <option value="Roman Urdu">Roman Urdu</option>
-      </select>
+    const themeButton = document.getElementById("themeToggle");
 
-      <br><br>
+    if (themeButton) {
+        themeButton.textContent = theme === "dark" ? "☀" : "☾";
+    }
+}
 
-      <label>Theme</label>
-      <select id="themeSelect">
-        <option value="dark">Dark</option>
-        <option value="light">Light</option>
-      </select>
-
-      <br><br>
-
-      <label>Sound</label>
-      <select id="soundSelect">
-        <option value="true">Enabled</option>
-        <option value="false">Disabled</option>
-      </select>
-
-      <br><br>
-
-      <button id="saveSettings" class="primary">
-        Save Settings
-      </button>
-    </div>
-  `;
-
-  document.getElementById("languageSelect").value = settings.language;
-  document.getElementById("themeSelect").value = settings.theme;
-  document.getElementById("soundSelect").value = String(settings.sound);
-
-  document.getElementById("saveSettings").onclick = () => {
-    settings.language = document.getElementById("languageSelect").value;
-    settings.theme = document.getElementById("themeSelect").value;
-    settings.sound = document.getElementById("soundSelect").value === "true";
+function toggleTheme() {
+    settings.theme = settings.theme === "dark" ? "light" : "dark";
 
     saveSettings();
     applyTheme();
+    notify(`Theme changed to ${settings.theme}.`);
+}
 
-    notify("Settings saved.");
-  };
+// ---------- LANGUAGE ----------
+
+function applyLanguage() {
+    const language = settings.language || "en";
+
+    if (document.documentElement) {
+        document.documentElement.lang =
+            language === "ur" ? "ur" : "en";
+
+        document.documentElement.dir =
+            language === "ur" ? "rtl" : "ltr";
     }
-    // =============================================
-// PLANS (RS. 499 PRO ACTIVATION)
+
+    const languageSelect = document.getElementById("languageSelect");
+
+    if (languageSelect) {
+        languageSelect.value = language;
+    }
+
+    renderApp();
+}
+
+function changeLanguage(language) {
+    const supportedLanguages = ["en", "ur", "roman"];
+
+    if (!supportedLanguages.includes(language)) {
+        notify("Unsupported language.");
+        return;
+    }
+
+    settings.language = language;
+    saveSettings();
+    applyLanguage();
+
+    notify("Language updated successfully.");
+}
+
+// ---------- SETTINGS PAGE ----------
+
+function renderSettingsPage() {
+    const language = settings.language || "en";
+    const theme = settings.theme || "dark";
+
+    view.innerHTML = `
+        <section class="settings-page">
+
+            <div class="settings-header">
+                <h2>Settings</h2>
+                <p>Customize your AUREVION AI experience.</p>
+            </div>
+
+            <div class="settings-card">
+                <h3>Appearance</h3>
+
+                <label for="themeSelect">Theme</label>
+
+                <select id="themeSelect">
+                    <option value="dark" ${theme === "dark" ? "selected" : ""}>
+                        Dark
+                    </option>
+                    <option value="light" ${theme === "light" ? "selected" : ""}>
+                        Light
+                    </option>
+                </select>
+            </div>
+
+            <div class="settings-card">
+                <h3>Language</h3>
+
+                <label for="languageSelect">Response language</label>
+
+                <select id="languageSelect">
+                    <option value="en" ${language === "en" ? "selected" : ""}>
+                        English
+                    </option>
+
+                    <option value="ur" ${language === "ur" ? "selected" : ""}>
+                        اردو
+                    </option>
+
+                    <option value="roman" ${language === "roman" ? "selected" : ""}>
+                        Roman Urdu
+                    </option>
+                </select>
+            </div>
+
+            <div class="settings-card">
+                <h3>Chat Preferences</h3>
+
+                <label class="setting-option">
+                    <span>Enter to send message</span>
+                    <input type="checkbox"
+                           id="enterToSend"
+                           ${settings.enterToSend !== false ? "checked" : ""}>
+                </label>
+
+                <label class="setting-option">
+                    <span>Sound notifications</span>
+                    <input type="checkbox"
+                           id="soundToggle"
+                           ${settings.sound !== false ? "checked" : ""}>
+                </label>
+            </div>
+
+            <div class="settings-card">
+                <h3>AI Mode</h3>
+
+                <label for="settingsMode">Response mode</label>
+
+                <select id="settingsMode">
+                    <option value="normal">Normal Answer</option>
+                    <option value="quick">Quick Answer</option>
+                    <option value="detailed">Detailed Answer</option>
+                    <option value="step">Step-by-Step Answer</option>
+                </select>
+            </div>
+
+            <div class="settings-card">
+                <h3>About AUREVION AI</h3>
+                <p>AI-powered learning and assistance.</p>
+                <p>Owner: Rafaqat Daniyal</p>
+                <p>AI Provider: Groq</p>
+                <p>Version: 1.0</p>
+            </div>
+
+            <button type="button"
+                    id="backToChat"
+                    class="settings-back-btn">
+                Back to Chat
+            </button>
+
+        </section>
+    `;
+
+    const mode = document.getElementById("settingsMode");
+
+    if (mode) {
+        mode.value = settings.modelMode || "normal";
+    }
+}
+
+// ---------- PRO PLAN INFORMATION ----------
+
+function renderPlanPage() {
+    const pro = isProUser();
+    const remaining = getRemainingFreeMessages();
+
+    view.innerHTML = `
+        <section class="plans-page">
+
+            <div class="plans-header">
+                <h2>AUREVION AI Plans</h2>
+                <p>Choose the plan that suits your needs.</p>
+            </div>
+
+            <div class="plan-card">
+                <h3>Free Plan</h3>
+
+                <div class="plan-price">Rs. 0</div>
+
+                <p>Daily message limit: ${FREE_DAILY_LIMIT}</p>
+
+                <p>Remaining today: ${remaining}</p>
+
+                <p>AI chat and basic features.</p>
+
+                <span class="plan-status">
+                    ${pro ? "Available" : "Current plan"}
+                </span>
+            </div>
+
+            <div class="plan-card pro-plan">
+                <h3>AUREVION PRO</h3>
+
+                <div class="plan-price">
+                    Rs. ${PRO_PRICE_RS}
+                    <small>/ month</small>
+                </div>
+
+                <ul>
+                    <li>Higher usage access</li>
+                    <li>Enhanced AI experience</li>
+                    <li>Image understanding</li>
+                    <li>Detailed answers</li>
+                </ul>
+
+                <p class="plan-status">
+                    ${pro ? "Pro access active" : "Contact owner for subscription"}
+                </p>
+
+                <button type="button"
+                        id="proContactButton"
+                        class="pro-button">
+                    Contact Owner
+                </button>
+            </div>
+
+            <p class="plan-note">
+                Pro access and payments must be verified securely by the website owner.
+                This page does not process payments.
+            </p>
+
+            <button type="button"
+                    id="planBackButton"
+                    class="settings-back-btn">
+                Back to Chat
+            </button>
+
+        </section>
+    `;
+}
+
+// ---------- ACCOUNT PAGE ----------
+
+function renderAccountPage() {
+    const pro = isProUser();
+
+    view.innerHTML = `
+        <section class="account-page">
+
+            <div class="account-header">
+                <div class="account-avatar">✦</div>
+                <h2>AUREVION AI Account</h2>
+                <p>Manage your app preferences.</p>
+            </div>
+
+            <div class="account-card">
+                <h3>Account Information</h3>
+                <p>Application: AUREVION AI</p>
+                <p>Owner: Rafaqat Daniyal</p>
+                <p>Provider: Groq</p>
+            </div>
+
+            <div class="account-card">
+                <h3>Subscription</h3>
+                <p>Current access: ${pro ? "Pro" : "Free"}</p>
+                <p>Daily free limit: ${FREE_DAILY_LIMIT}</p>
+            </div>
+
+            <button type="button"
+                    id="accountPlansButton">
+                View Plans
+            </button>
+
+            <button type="button"
+                    id="accountSettingsButton">
+                Settings
+            </button>
+
+            <button type="button"
+                    id="accountChatButton">
+                Back to Chat
+            </button>
+
+        </section>
+    `;
+}
+
+// ---------- PAGE NAVIGATION ----------
+
+function showAppPage(page) {
+    const validPages = ["chat", "settings", "plans", "account"];
+
+    if (!validPages.includes(page)) {
+        page = "chat";
+    }
+
+    if (page === "settings") {
+        renderSettingsPage();
+        return;
+    }
+
+    if (page === "plans") {
+        renderPlanPage();
+        return;
+    }
+
+    if (page === "account") {
+        renderAccountPage();
+        return;
+    }
+
+    renderApp();
+}
+
+// ---------- END OF PART 4 ----------
+// NEXT: EVENTS + VOICE + REGENERATE + APP INITIALIZATION
 // =============================================
 
-function plansPage() {
-  heading.textContent = "Upgrade Plans";
-  syncDailyUsage();
+// =============================================
+// AUREVION AI - PART 5/5
+// EVENTS + VOICE + REGENERATE + INITIALIZATION
+// =============================================
 
-  const remaining = getRemainingFreeMessages();
-  const statusText = isProUser()
-    ? `Active: Pro Plan (Rs. ${PRO_PRICE_RS}) • Code: ${proState.code}`
-    : `Current Plan: Free (${usageData.count}/${FREE_DAILY_LIMIT} used today • ${remaining} left)`;
+// ---------- COPY MESSAGE ----------
 
-  view.innerHTML = `
-    <div class="page-content">
-      <h1>Upgrade Plans</h1>
-      <p>${escapeHTML(statusText)}</p>
+async function copyMessage(messageId) {
+    const chat = getCurrentChat();
+    if (!chat) return;
 
-      <div class="tools-grid">
-        <div class="tool-card">
-          <h2>Free Plan</h2>
-          <p>Rs. 0 • ${FREE_DAILY_LIMIT} messages per day</p>
-          <p>AI Chat, Image Understanding & Study Modes.</p>
-        </div>
-
-        <div class="tool-card">
-          <h2>Pro Plan — Rs. ${PRO_PRICE_RS}</h2>
-          <p><strong>Unlimited messages</strong> & full access</p>
-          <p>Instant activation via Pro Access Code.</p>
-          <button id="selectPro499" class="primary">
-            Upgrade for Rs. ${PRO_PRICE_RS}
-          </button>
-        </div>
-      </div>
-
-      <br>
-
-      <div class="tool-card" id="proActivationBox">
-        <h3>Rs. ${PRO_PRICE_RS} Pro Activation</h3>
-        <p>${escapeHTML(PAYMENT_INSTRUCTIONS)}</p>
-
-        <input
-          type="text"
-          id="proCodeInput"
-          placeholder="Enter Pro Access Code (e.g. AUREVION-499)"
-          value="${escapeHTML(proState.code || "")}"
-        >
-
-        <br><br>
-
-        <button id="activateProBtn" class="primary">
-          Verify & Activate Pro
-        </button>
-
-        ${isProUser() ? `
-          <button id="resetProBtn" class="danger">
-            Switch to Free
-          </button>
-        ` : ""}
-      </div>
-    </div>
-  `;
-
-  document.getElementById("selectPro499").onclick = () => {
-    const input = document.getElementById("proCodeInput");
-    input?.focus();
-    notify(`Rs. ${PRO_PRICE_RS} Pro Plan ke liye payment ke baad access code enter karein.`);
-  };
-
-  document.getElementById("activateProBtn").onclick = async () => {
-    const codeInput = document.getElementById("proCodeInput");
-    const code = (codeInput?.value || "").trim().toUpperCase();
-
-    if (!code) {
-      notify("Please enter your Pro access code.");
-      return;
-    }
+    const message = chat.messages.find(item => item.id === messageId);
+    if (!message) return;
 
     try {
-      const res = await fetch("/api/verify-plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code })
-      });
+        await navigator.clipboard.writeText(message.content);
+        notify("Response copied successfully.");
+    } catch (error) {
+        const textArea = document.createElement("textarea");
+        textArea.value = message.content;
+        document.body.appendChild(textArea);
+        textArea.select();
 
-      const data = await res.json().catch(() => ({}));
+        try {
+            document.execCommand("copy");
+            notify("Response copied successfully.");
+        } catch (copyError) {
+            notify("Could not copy response.");
+        }
 
-      if (res.ok && data.valid) {
-        proState = {
-          active: true,
-          code,
-          plan: data.plan || `Pro (Rs. ${PRO_PRICE_RS})`
-        };
-        saveProState();
-        notify(data.message || "Pro Plan activated!");
-        plansPage();
-      } else {
-        notify(data.message || "Invalid access code.");
-      }
-    } catch {
-      notify("Could not verify code right now. Check server deployment.");
+        textArea.remove();
     }
-  };
+}
 
-  const resetBtn = document.getElementById("resetProBtn");
-  if (resetBtn) {
-    resetBtn.onclick = () => {
-      proState = { active: false, code: "", plan: "Free" };
-      saveProState();
-      notify("Switched back to Free Plan.");
-      plansPage();
+// ---------- SPEAK MESSAGE ----------
+
+function speakMessage(messageId) {
+    const chat = getCurrentChat();
+    if (!chat) return;
+
+    const message = chat.messages.find(item => item.id === messageId);
+    if (!message) return;
+
+    if (!("speechSynthesis" in window)) {
+        notify("Speech is not supported by this browser.");
+        return;
+    }
+
+    window.speechSynthesis.cancel();
+
+    const utterance = new SpeechSynthesisUtterance(message.content);
+
+    utterance.lang =
+        settings.language === "ur" ? "ur-PK" : "en-US";
+
+    utterance.rate = 1;
+    utterance.pitch = 1;
+
+    speech = utterance;
+    window.speechSynthesis.speak(utterance);
+}
+
+// ---------- STOP SPEAKING ----------
+
+function stopSpeaking() {
+    if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+    }
+}
+
+// ---------- VOICE INPUT ----------
+
+function startVoiceInput() {
+    const SpeechRecognition =
+        window.SpeechRecognition ||
+        window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+        notify("Voice input is not supported in this browser.");
+        return;
+    }
+
+    if (speech && typeof speech.stop === "function") {
+        try {
+            speech.stop();
+        } catch (error) {}
+    }
+
+    const recognition = new SpeechRecognition();
+
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognition.lang =
+        settings.language === "ur"
+            ? "ur-PK"
+            : settings.language === "roman"
+            ? "ur-PK"
+            : "en-US";
+
+    recognition.onstart = () => {
+        notify("Listening...");
     };
-  }
+
+    recognition.onresult = event => {
+        const transcript = event.results?.[0]?.[0]?.transcript;
+
+        const input = document.getElementById("messageInput");
+
+        if (input && transcript) {
+            input.value = (
+                input.value ? input.value + " " : ""
+            ) + transcript;
+
+            input.focus();
+        }
+    };
+
+    recognition.onerror = event => {
+        console.error("Voice recognition error:", event.error);
+        notify("Voice input could not start. Check microphone permission.");
+    };
+
+    recognition.onend = () => {
+        console.log("Voice input ended.");
+    };
+
+    speech = recognition;
+
+    try {
+        recognition.start();
+    } catch (error) {
+        notify("Voice input is already running.");
+    }
 }
 
-// =============================================
-// ACCOUNT
-// =============================================
+// ---------- REGENERATE AI RESPONSE ----------
 
-function accountPage() {
-  heading.textContent = "Account";
-  syncDailyUsage();
+async function regenerateResponse() {
+    if (isSending) return;
 
-  const planLabel = isProUser()
-    ? `Pro Plan (Rs. ${PRO_PRICE_RS})`
-    : `Free Plan (${usageData.count}/${FREE_DAILY_LIMIT} today)`;
+    const chat = getCurrentChat();
 
-  view.innerHTML = `
-    <div class="page-content">
-      <h1>Account</h1>
+    if (!chat || !chat.messages.length) {
+        notify("No response available to regenerate.");
+        return;
+    }
 
-      <div class="tool-card">
-        <p><strong>Plan:</strong> ${escapeHTML(planLabel)}</p>
-        <p>Total chats: ${chats.length}</p>
-        <p>Total messages: ${
-          chats.reduce((n, c) => n + c.messages.length, 0)
-        }</p>
-      </div>
+    const lastMessage = chat.messages[chat.messages.length - 1];
 
-      <br>
+    if (lastMessage.role === "assistant") {
+        chat.messages.pop();
+    }
 
-      <button id="exportChats" class="primary">
-        Export Chats
-      </button>
+    const lastUserMessage = [...chat.messages]
+        .reverse()
+        .find(message => message.role === "user");
 
-      <br><br>
+    if (!lastUserMessage) {
+        notify("No user message found.");
+        return;
+    }
 
-      <button id="clearChats" class="danger">
-        Delete All Chats
-      </button>
-    </div>
-  `;
+    if (!isProUser() && getRemainingFreeMessages() <= 0) {
+        notify(getLimitReachedMessage());
+        openUpgradePrompt();
+        return;
+    }
 
-  document.getElementById("exportChats").onclick = () => {
-    const blob = new Blob(
-      [JSON.stringify(chats, null, 2)],
-      { type: "application/json" }
-    );
+    const images = lastUserMessage.images || [];
 
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-
-    a.href = url;
-    a.download = "aurevion-chats.json";
-    a.click();
-
-    URL.revokeObjectURL(url);
-  };
-
-  document.getElementById("clearChats").onclick = () => {
-    if (!confirm("Delete all chats?")) return;
-
-    chats = [];
-    currentChatId = null;
-
+    isSending = true;
     saveChats();
-    accountPage();
-  };
-}
+    renderApp();
+    setComposerDisabled(true);
+    showTypingIndicator();
 
-let backdrop = document.getElementById("backdrop");
+    try {
+        const messages = chat.messages.map(message => ({
+            role: message.role,
+            content: String(message.content || "")
+        }));
 
-if (!backdrop) {
-  backdrop = document.createElement("div");
-  backdrop.id = "backdrop";
-  backdrop.className = "backdrop";
-  document.body.appendChild(backdrop);
-}
+        const answer = await requestAI(messages, images);
 
-function closeSidebar() {
-  sidebar?.classList.remove("open");
-  backdrop?.classList.remove("show");
-}
+        addMessage("assistant", answer);
 
-if (menuButton) {
-  menuButton.onclick = () => {
-    sidebar?.classList.toggle("open");
-    backdrop?.classList.toggle("show");
-  };
-}
+        if (!isProUser()) {
+            incrementDailyUsage();
+        }
 
-backdrop.onclick = closeSidebar;
+        saveChats();
+        notify("New response generated.");
 
-// =============================================
-// THEME
-// =============================================
+    } catch (error) {
+        console.error("Regenerate error:", error);
+        notify(error.message || "Could not regenerate response.");
 
-function applyTheme() {
-  document.documentElement.setAttribute("data-theme", settings.theme);
-
-  document.body.classList.toggle(
-    "light-theme",
-    settings.theme === "light"
-  );
-
-  document.body.classList.toggle(
-    "dark-theme",
-    settings.theme === "dark"
-  );
-}
-// =============================================
-// AUTH & ACCOUNT SYSTEM (EMAIL + GOOGLE)
-// =============================================
-
-const AUTH_KEY = "aurevion_auth_v1";
-
-let authUser = {
-  signedIn: false,
-  name: "",
-  email: "",
-  provider: "guest"
-};
-
-function safeEscapeHTML(str) {
-  if (typeof escapeHTML === "function") {
-    return escapeHTML(str);
-  }
-  return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function safeNotify(msg) {
-  if (typeof notify === "function") {
-    notify(msg);
-  } else if (typeof Notify === "function") {
-    Notify(msg);
-  } else {
-    console.log(msg);
-  }
-}
-
-function saveAuthUser() {
-  try {
-    localStorage.setItem(AUTH_KEY, JSON.stringify(authUser));
-  } catch (err) {
-    console.warn("Could not save auth user:", err);
-  }
-}
-
-function loadAuthUser() {
-  try {
-    const raw = localStorage.getItem(AUTH_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") {
-      authUser = {
-        signedIn: Boolean(parsed.signedIn),
-        name: String(parsed.name || ""),
-        email: String(parsed.email || ""),
-        provider: String(parsed.provider || "guest")
-      };
+    } finally {
+        hideTypingIndicator();
+        isSending = false;
+        renderApp();
+        setComposerDisabled(false);
     }
-  } catch (err) {
-    console.warn("Could not load auth user:", err);
-  }
 }
 
-function getAuthText(key) {
-  const lang = typeof getActiveLanguage === "function"
-    ? getActiveLanguage()
-    : (typeof settings !== "undefined" && settings?.language ? settings.language : "English");
+// ---------- NEW CHAT ----------
 
-  const dict = {
-    English: {
-      accountTitle: "Account & Sign In",
-      signedInAs: "Signed in",
-      guestStatus: "Guest Mode (Local Device)",
-      emailLabel: "Email Address",
-      nameLabel: "Display Name (Optional)",
-      emailBtn: "Continue with Email",
-      googleBtn: "Continue with Google",
-      signOutBtn: "Sign Out",
-      usageLabel: "Daily Messages Used",
-      planLabel: "Current Plan",
-      invalidEmail: "Please enter a valid email address.",
-      signedInNotice: "Signed in successfully.",
-      signedOutNotice: "Signed out to Guest mode."
-    },
-    Urdu: {
-      accountTitle: "اکاؤنٹ اور سائن ان",
-      signedInAs: "سائن ان شدہ",
-      guestStatus: "گیسٹ موڈ (مقامی ڈیوائس)",
-      emailLabel: "ای میل ایڈریس",
-      nameLabel: "نام (اختیاری)",
-      emailBtn: "ای میل کے ساتھ جاری رکھیں",
-      googleBtn: "گوگل اکاؤنٹ سے سائن ان کریں",
-      signOutBtn: "سائن آؤٹ",
-      usageLabel: "آج استعمال شدہ پیغامات",
-      planLabel: "موجودہ پلان",
-      invalidEmail: "براہِ کرم درست ای میل ایڈریس درج کریں۔",
-      signedInNotice: "کامیابی سے سائن ان ہو گیا۔",
-      signedOutNotice: "گیسٹ موڈ میں سائن آؤٹ ہو گیا۔"
-    },
-    Spanish: {
-      accountTitle: "Cuenta e Inicio de Sesión",
-      signedInAs: "Sesión iniciada",
-      guestStatus: "Modo Invitado (Dispositivo Local)",
-      emailLabel: "Correo Electrónico",
-      nameLabel: "Nombre (Opcional)",
-      emailBtn: "Continuar con Correo",
-      googleBtn: "Continuar con Google",
-      signOutBtn: "Cerrar Sesión",
-      usageLabel: "Mensajes Usados Hoy",
-      planLabel: "Plan Actual",
-      invalidEmail: "Ingresa un correo electrónico válido.",
-      signedInNotice: "Sesión iniciada correctamente.",
-      signedOutNotice: "Cerraste sesión; ahora estás en modo invitado."
+function startNewChat() {
+    stopSpeaking();
+
+    selectedImages = [];
+
+    createChat();
+    renderApp();
+
+    notify("New chat started.");
+}
+
+// ---------- CONTACT OWNER ----------
+
+function contactOwner() {
+    notify("Please contact the website owner for subscription information.");
+}
+
+// ---------- EVENT HANDLERS ----------
+
+function handleAppClick(event) {
+    const target = event.target;
+
+    if (!(target instanceof Element)) return;
+
+    const suggestion = target.closest("[data-suggestion]");
+
+    if (suggestion) {
+        sendMessage(suggestion.dataset.suggestion);
+        return;
     }
-  };
 
-  return dict[lang]?.[key] || dict.English[key] || "";
+    const openChatButton = target.closest("[data-open-chat]");
+
+    if (openChatButton) {
+        openChat(openChatButton.dataset.openChat);
+        renderApp();
+        return;
+    }
+
+    const deleteButton = target.closest("[data-delete-chat]");
+
+    if (deleteButton) {
+        const id = deleteButton.dataset.deleteChat;
+
+        if (confirm("Delete this conversation?")) {
+            deleteChat(id);
+            renderApp();
+        }
+
+        return;
+    }
+
+    const removeImageButton = target.closest("[data-remove-image]");
+
+    if (removeImageButton) {
+        removeSelectedImage(
+            Number(removeImageButton.dataset.removeImage)
+        );
+        return;
+    }
+
+    const copyButton = target.closest("[data-copy-message]");
+
+    if (copyButton) {
+        copyMessage(copyButton.dataset.copyMessage);
+        return;
+    }
+
+    const speakButton = target.closest("[data-speak-message]");
+
+    if (speakButton) {
+        speakMessage(speakButton.dataset.speakMessage);
+        return;
+    }
+
+    if (target.closest("#sendButton")) {
+        sendMessage();
+        return;
+    }
+
+    if (target.closest("#attachButton")) {
+        document.getElementById("imageInput")?.click();
+        return;
+    }
+
+    if (target.closest("#voiceButton")) {
+        startVoiceInput();
+        return;
+    }
+
+    if (target.closest("#newChatButton")) {
+        startNewChat();
+        return;
+    }
+
+    if (target.closest("#settingsButton")) {
+        showAppPage("settings");
+        return;
+    }
+
+    if (target.closest("#plansButton")) {
+        showAppPage("plans");
+        return;
+    }
+
+    if (target.closest("#accountButton")) {
+        showAppPage("account");
+        return;
+    }
+
+    if (target.closest("#themeToggle")) {
+        toggleTheme();
+        return;
+    }
+
+    if (target.closest("#backToChat") ||
+        target.closest("#planBackButton") ||
+        target.closest("#accountChatButton")) {
+        showAppPage("chat");
+        return;
+    }
+
+    if (target.closest("#accountPlansButton")) {
+        showAppPage("plans");
+        return;
+    }
+
+    if (target.closest("#accountSettingsButton")) {
+        showAppPage("settings");
+        return;
+    }
+
+    if (target.closest("#proContactButton")) {
+        contactOwner();
+        return;
+    }
 }
 
-function completeAccountLogin({ email, name, provider }) {
-  const cleanEmail = String(email || "").trim().toLowerCase();
-  if (!cleanEmail || !cleanEmail.includes("@")) {
-    safeNotify(getAuthText("invalidEmail"));
-    return false;
-  }
+// ---------- INPUT EVENTS ----------
 
-  const fallbackName = cleanEmail.split("@")[0].replace(/[._-]+/g, " ");
-  const cleanName = String(name || "").trim() || fallbackName || "Aurevion User";
+function handleAppChange(event) {
+    const target = event.target;
 
-  authUser = {
-    signedIn: true,
-    name: cleanName,
-    email: cleanEmail,
-    provider: provider || "email"
-  };
+    if (!(target instanceof Element)) return;
 
-  saveAuthUser();
-  if (typeof loadUsageForCurrentUser === "function") {
-    loadUsageForCurrentUser();
-  }
+    if (target.id === "imageInput") {
+        addSelectedImages(target.files);
+        target.value = "";
+        return;
+    }
 
-  safeNotify(getAuthText("signedInNotice"));
-  accountPage();
-  return true;
+    if (target.id === "themeSelect") {
+        updateSetting("theme", target.value);
+        return;
+    }
+
+    if (target.id === "languageSelect") {
+        changeLanguage(target.value);
+        return;
+    }
+
+    if (target.id === "enterToSend") {
+        updateSetting("enterToSend", target.checked);
+        return;
+    }
+
+    if (target.id === "soundToggle") {
+        updateSetting("sound", target.checked);
+        return;
+    }
+
+    if (target.id === "settingsMode") {
+        settings.modelMode = target.value;
+        saveSettings();
+
+        if (modeSelect) {
+            modeSelect.value = target.value;
+        }
+
+        return;
+    }
 }
 
-function signOutAccount() {
-  authUser = {
-    signedIn: false,
-    name: "",
-    email: "",
-    provider: "guest"
-  };
+// ---------- KEYBOARD EVENTS ----------
 
-  saveAuthUser();
-  if (typeof loadUsageForCurrentUser === "function") {
-    loadUsageForCurrentUser();
-  }
+function handleAppKeydown(event) {
+    const target = event.target;
 
-  safeNotify(getAuthText("signedOutNotice"));
-  accountPage();
+    if (!target || target.id !== "messageInput") return;
+
+    if (
+        event.key === "Enter" &&
+        !event.shiftKey &&
+        settings.enterToSend !== false
+    ) {
+        event.preventDefault();
+        sendMessage();
+    }
+}
+
+// ---------- INITIALIZE SETTINGS ----------
+
+function initializeSettings() {
+    settings = {
+        ...getDefaultSettings(),
+        ...(settings || {})
+    };
+
+    applyTheme();
+
+    if (modeSelect) {
+        modeSelect.value = settings.modelMode || "normal";
+    }
+}
+
+// ---------- INITIALIZE APP ----------
+
+function initializeAurevionAI() {
+    if (window.__aurevionInitialized) return;
+
+    window.__aurevionInitialized = true;
+
+    loadData();
+
+    initializeSettings();
+
+    ensureChat();
+
+    document.addEventListener("click", handleAppClick);
+    document.addEventListener("change", handleAppChange);
+    document.addEventListener("keydown", handleAppKeydown);
+
+    renderApp();
+
+    console.log("AUREVION AI initialized successfully.");
+}
+
+// ---------- START APP ----------
+
+if (document.readyState === "loading") {
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializeAurevionAI,
+        { once: true }
+    );
+} else {
+    initializeAurevionAI();
 }
 
 // =============================================
-// INITIALIZATION
+// AUREVION AI - ALL 5 PARTS COMPLETED
 // =============================================
-
-loadData();
-applyTheme();
-
-currentChatId = chats.length ? chats[0].id : null;
-
-home();
-
-// =============================================
-// END AUREVION AI
-// =============================================
-    
